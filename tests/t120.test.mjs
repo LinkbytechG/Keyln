@@ -48,6 +48,7 @@ test('the build produces a signed agent app bundle with the expected Info.plist 
  const app='dist/Keyln.app',plist=JSON.parse(execFileSync('/usr/bin/plutil',['-convert','json','-o','-',join(app,'Contents/Info.plist')],{encoding:'utf8'}));
  assert.equal(plist.LSUIElement,true);assert.equal(plist.CFBundleIdentifier,'local.keyln.menubar');assert.equal(plist.CFBundleExecutable,'Keyln');assert.equal(plist.CFBundleName,'Keyln');assert.equal(plist.CFBundleDisplayName,'Keyln');
  assert.equal(plist.CFBundleShortVersionString,version);assert.equal(plist.CFBundleIconFile,'AppIcon');assert.match(plist.LSMinimumSystemVersion,/^\d+\.\d+$/);
+ assert.match(plist.NSAppleEventsUsageDescription,/Finder/);
  assert.ok(statSync(join(app,'Contents/MacOS/Keyln')).mode&0o100);assert.ok(statSync(join(app,'Contents/Resources/AppIcon.icns')).size>1000);
  execFileSync('/usr/bin/codesign',['--verify','--strict',app],{stdio:'pipe'});
  assert.match(spawnSync('/usr/bin/codesign',['-dv',app],{encoding:'utf8'}).stderr,/Identifier=local\.keyln\.menubar/);

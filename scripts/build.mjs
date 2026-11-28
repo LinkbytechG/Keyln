@@ -35,6 +35,9 @@ const info = {
   CFBundleIdentifier: 'local.keyln.menubar', CFBundleName: 'Keyln', CFBundleDisplayName: 'Keyln', CFBundleExecutable: 'Keyln',
   CFBundlePackageType: 'APPL', CFBundleInfoDictionaryVersion: '6.0', CFBundleShortVersionString: version, CFBundleVersion: version,
   CFBundleIconFile: 'AppIcon', LSMinimumSystemVersion: '13.0', LSUIElement: true, NSPrincipalClass: 'NSApplication',
+  // The Host's Node lives inside this bundle, so macOS asks on behalf of Keyln.app before the helper may script Finder (folder keys,
+  // Finder tabs). Without this key it refuses at once with -1743 and never shows the prompt.
+  NSAppleEventsUsageDescription: 'Keyln switches Finder tabs and opens the folders saved on your keys.',
 };
 const plist = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n`
   + Object.entries(info).map(([key, value]) => `<key>${xml(key)}</key>${value === true ? '<true/>' : `<string>${xml(value)}</string>`}\n`).join('') + '</dict></plist>\n';

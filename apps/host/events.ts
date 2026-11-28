@@ -2,18 +2,20 @@ import type { Server } from "node:https";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
-import { EVENT_PATH, EVENT_PROTOCOL, EVENT_PROTOCOLS, MAX_EVENT_MESSAGE_BYTES, parseEventRequest, type Execution, type HostEvent, type RunningApps, type StateEvent } from "../../packages/contracts/index.js";
+import { EVENT_PATH, EVENT_PROTOCOL, EVENT_PROTOCOL_V4, EVENT_PROTOCOLS, MAX_EVENT_MESSAGE_BYTES, parseEventRequest, type ApprovalItem, type Execution, type HostEvent, type RunningApps, type StateEvent } from "../../packages/contracts/index.js";
 import type { Auth } from "./auth.js";
 
 export const EVENT_HEARTBEAT_MS = 15_000;
 export const MAX_EVENT_CONNECTIONS = 16;
 export const MAX_DEVICE_CONNECTIONS = 4;
 const MAX_BUFFERED_BYTES = 65_536;
+// T127: the approvals list (up to 32 requests of 2000 characters) is one message, so it is allowed a larger backlog than the small state events.
+const MAX_APPROVALS_BUFFERED_BYTES = 1_048_576;
 const MAX_MESSAGES_PER_SECOND = 5;
 interface Connection {
   ws: WebSocket; cookie: string; deviceId: string; sequence: number; awaitingPong: boolean;
-  // T115 (ADR-099): the protocol this connection negotiated. Only v4 ever receives running-apps events.
-  protocol: string; running?: string;
+  // T115 (ADR-099): the protocol this connection negotiated. Only v4 and v5 ever receive running-apps events; T127: only v5 receives approvals events.
+  protocol: string; running?: string; approvals?: string;
   received: number; windowStart: number; closing?: ReturnType<typeof setTimeout>;
 }
 interface Options {
@@ -25,6 +27,8 @@ interface Options {
   available?: () => boolean;
   // T115 (ADR-099): the Mac Dock. `enabled` says whether the device's layout shows it; `snapshot` is the Host's current list of running apps.
   dock?: { enabled: (deviceId: string) => boolean; snapshot: () => RunningApps; debounceMs?: number };
+  // T127 (ADR-111): the AI permission approvals waiting for an answer (every v5 connection gets the same list).
+  approvals?: () => ApprovalItem[];
 }
 export function attachEvents(server: Server, options: Options) {
   const { auth, origin, snapshot } = options, canonical = new URL(origin);
@@ -46,10 +50,10 @@ export function attachEvents(server: Server, options: Options) {
     try { auth.authenticate(connection.cookie); return true; }
     catch { close(connection, 4001, "Session expired or revoked"); return false; }
   }
-  function send(connection: Connection, payload: { type: "state"; revision: number; layoutRevision: number; busy: boolean } | { type: "execution"; execution: Execution } | ({ type: "running-apps" } & RunningApps), instanceId = snapshot(connection.deviceId).instanceId) {
+  function send(connection: Connection, payload: { type: "state"; revision: number; layoutRevision: number; busy: boolean } | { type: "execution"; execution: Execution } | ({ type: "running-apps" } & RunningApps) | { type: "approvals"; approvals: ApprovalItem[] }, instanceId = snapshot(connection.deviceId).instanceId) {
     const { ws } = connection;
     if (ws.readyState !== WebSocket.OPEN || !authorized(connection)) return;
-    if (ws.bufferedAmount > MAX_BUFFERED_BYTES) { close(connection, 1013, "Client is too slow"); return; }
+    if (ws.bufferedAmount > (payload.type === "approvals" ? MAX_APPROVALS_BUFFERED_BYTES : MAX_BUFFERED_BYTES)) { close(connection, 1013, "Client is too slow"); return; }
     const event: HostEvent = { ...payload, version: 2, instanceId, sequence: ++connection.sequence };
     ws.send(JSON.stringify(event), error => { if (error) ws.terminate(); });
   }
@@ -59,7 +63,7 @@ export function attachEvents(server: Server, options: Options) {
   // T115: the list goes only to a v4 connection whose device's layout shows the Dock, and only when it differs from what that connection last got.
   function sendRunning(connection: Connection, force = false) {
     const dock = options.dock;
-    if (!dock || connection.protocol !== EVENT_PROTOCOL || connection.ws.readyState !== WebSocket.OPEN) return;
+    if (!dock || (connection.protocol !== EVENT_PROTOCOL && connection.protocol !== EVENT_PROTOCOL_V4) || connection.ws.readyState !== WebSocket.OPEN) return;
     let enabled = false;
     try { enabled = dock.enabled(connection.deviceId); } catch { /* an unreadable layout shows no Dock */ }
     if (!enabled) { connection.running = undefined; return; }
@@ -68,6 +72,15 @@ export function attachEvents(server: Server, options: Options) {
     connection.running = key;
     send(connection, { type: "running-apps", status: reply.status, apps: reply.apps });
   }
+  // T127: a v5 connection is told the pending approvals whenever they differ from what it last got (nothing is sent while there are none and never were).
+  function sendApprovals(connection: Connection) {
+    if (!options.approvals || connection.protocol !== EVENT_PROTOCOL || connection.ws.readyState !== WebSocket.OPEN) return;
+    const list = options.approvals(), key = JSON.stringify(list);
+    if ((connection.approvals ?? "[]") === key) return;
+    connection.approvals = key;
+    send(connection, { type: "approvals", approvals: list });
+  }
+  const viewers = () => [...connections.values()].filter(connection => connection.protocol === EVENT_PROTOCOL && connection.ws.readyState === WebSocket.OPEN).length;
   let runningTimer: ReturnType<typeof setTimeout> | undefined;
   function reject(socket: Duplex, status: number) {
     const reasons: Record<number, string> = { 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 429: "Too Many Requests", 503: "Unavailable" };
@@ -80,7 +93,7 @@ export function attachEvents(server: Server, options: Options) {
     if (request.url !== EVENT_PATH) { reject(socket, 404); return; }
     if (request.headers.host !== canonical.host || request.headers.origin !== origin ||
         (request.headers["sec-fetch-site"] && request.headers["sec-fetch-site"] !== "same-origin")) { reject(socket, 403); return; }
-    // One protocol name per connection: this page's (v4) or the previous one (v3, which never receives the running-apps event).
+    // One protocol name per connection: this page's (v5) or an earlier one (v4 never receives approvals; v3 neither approvals nor running-apps).
     const protocol = EVENT_PROTOCOLS.find(name => name === request.headers["sec-websocket-protocol"]);
     if (!protocol) { reject(socket, 400); return; }
     let deviceId: string;
@@ -108,6 +121,7 @@ export function attachEvents(server: Server, options: Options) {
         });
         sendState(connection);
         sendRunning(connection);
+        sendApprovals(connection);
       });
     } catch { socket.destroy(); }
   }
@@ -140,6 +154,9 @@ export function attachEvents(server: Server, options: Options) {
       runningTimer = setTimeout(() => { runningTimer = undefined; for (const connection of connections.values()) sendRunning(connection); }, options.dock?.debounceMs ?? 100);
       runningTimer.unref();
     },
+    approvals: () => { for (const connection of connections.values()) sendApprovals(connection); },
+    // T127: how many open connections can show an approval right now.
+    approvalViewers: viewers,
     execution: (deviceId: string, execution: Execution) => {
       for (const connection of connections.values()) if (connection.deviceId === deviceId) send(connection, { type: "execution", execution });
     },

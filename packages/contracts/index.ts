@@ -252,10 +252,11 @@ export interface Execution {
   workflow?:WorkflowResult;
 }
 export const EVENT_PATH = "/api/events";
-// T115 (ADR-099): v4 adds the running-apps event. The Host still accepts v3 pages (they never receive it); this page offers v4 only.
+// T115 (ADR-099): v4 adds the running-apps event. T127 (ADR-111): v5 adds the approvals event. The Host still accepts v4 and v3 pages (v3 never receives running-apps; v3 and v4 never receive approvals); this page offers v5 only.
 export const EVENT_PROTOCOL_V3 = "keyln.events.v3";
-export const EVENT_PROTOCOL = "keyln.events.v4";
-export const EVENT_PROTOCOLS: readonly string[] = [EVENT_PROTOCOL, EVENT_PROTOCOL_V3];
+export const EVENT_PROTOCOL_V4 = "keyln.events.v4";
+export const EVENT_PROTOCOL = "keyln.events.v5";
+export const EVENT_PROTOCOLS: readonly string[] = [EVENT_PROTOCOL, EVENT_PROTOCOL_V4, EVENT_PROTOCOL_V3];
 export const MAX_EVENT_MESSAGE_BYTES = 1024;
 export interface StateEvent {
   type: "state";
@@ -309,7 +310,41 @@ export function parseRunningAppsEvent(value: unknown): RunningAppsEvent {
   if (obj.type !== "running-apps") throw new Fault("INVALID_INPUT", "Unsupported event type.");
   return { type: "running-apps", ...eventHeader(obj), ...parseRunningApps({ status: obj.status, apps: obj.apps }) };
 }
-export type HostEvent = StateEvent | ExecutionEvent | RunningAppsEvent;
+// T127 (ADR-111): AI permission approvals waiting for an answer. Plain text only; the page renders it with textContent.
+export const MAX_APPROVALS = 32, MAX_APPROVAL_DETAIL = 2000;
+export const APPROVAL_SOURCES = ["Claude Code", "Codex"] as const;
+export interface ApprovalItem { id: string; source: (typeof APPROVAL_SOURCES)[number]; project: string; title: string; detail: string; createdAt: number; expiresAt: number }
+function approvalText(value: unknown, max: number, name: string): string {
+  if (typeof value !== "string" || value.length > max || /[\x00-\x08\x0b-\x1f\x7f]/u.test(value)) throw new Fault("INVALID_INPUT", `Invalid approval ${name}.`);
+  return value;
+}
+export function parseApprovalItem(value: unknown): ApprovalItem {
+  const obj = exact(value, ["id", "source", "project", "title", "detail", "createdAt", "expiresAt"]);
+  if (!APPROVAL_SOURCES.includes(obj.source as never) || !Number.isSafeInteger(obj.createdAt) || !Number.isSafeInteger(obj.expiresAt) || (obj.createdAt as number) < 0 || (obj.expiresAt as number) <= (obj.createdAt as number))
+    throw new Fault("INVALID_INPUT", "Invalid approval.");
+  const title = approvalText(obj.title, 200, "title");
+  if (!title.trim()) throw new Fault("INVALID_INPUT", "Invalid approval title.");
+  return { id: requestId(obj.id), source: obj.source as ApprovalItem["source"], project: approvalText(obj.project, 200, "project"), title,
+    detail: approvalText(obj.detail, MAX_APPROVAL_DETAIL + 1, "detail"), createdAt: obj.createdAt as number, expiresAt: obj.expiresAt as number };
+}
+export function parseApprovals(value: unknown): ApprovalItem[] {
+  if (!Array.isArray(value) || value.length > MAX_APPROVALS) throw new Fault("INVALID_INPUT", `Use at most ${MAX_APPROVALS} approvals.`);
+  const items = value.map(parseApprovalItem);
+  if (new Set(items.map(item => item.id)).size !== items.length) throw new Fault("INVALID_INPUT", "Approvals must be distinct.");
+  return items;
+}
+export interface ApprovalsEvent { type: "approvals"; version: 2; instanceId: string; sequence: number; approvals: ApprovalItem[] }
+export function parseApprovalsEvent(value: unknown): ApprovalsEvent {
+  const obj = exact(value, ["type", "version", "instanceId", "sequence", "approvals"]);
+  if (obj.type !== "approvals") throw new Fault("INVALID_INPUT", "Unsupported event type.");
+  return { type: "approvals", ...eventHeader(obj), approvals: parseApprovals(obj.approvals) };
+}
+export function parseApprovalAnswer(value: unknown): { id: string; decision: "allow" | "deny" } {
+  const obj = exact(value, ["id", "decision"]);
+  if (obj.decision !== "allow" && obj.decision !== "deny") throw new Fault("INVALID_INPUT", "Choose allow or deny.");
+  return { id: requestId(obj.id), decision: obj.decision };
+}
+export type HostEvent = StateEvent | ExecutionEvent | RunningAppsEvent | ApprovalsEvent;
 function eventHeader(obj: Record<string, unknown>): Pick<HostEvent, "version" | "instanceId" | "sequence"> {
   if (obj.version !== 2 || !Number.isSafeInteger(obj.sequence) || (obj.sequence as number) < 1)
     throw new Fault("INVALID_INPUT", "Unsupported event version or sequence.");
@@ -342,6 +377,7 @@ export function parseExecution(value: unknown): Execution {
 export function parseHostEvent(value: unknown): HostEvent {
   if (record(value).type === "state") return parseStateEvent(value);
   if (record(value).type === "running-apps") return parseRunningAppsEvent(value);
+  if (record(value).type === "approvals") return parseApprovalsEvent(value);
   const obj = exact(value, ["type", "version", "instanceId", "sequence", "execution"]);
   if (obj.type !== "execution") throw new Fault("INVALID_INPUT", "Unsupported event type.");
   return { type: "execution", ...eventHeader(obj), execution: parseExecution(obj.execution) };

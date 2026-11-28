@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { appId, exact, Fault, ICON_SETS, iconId, iconQuery, iconScope, iconSet, MAX_CONFIG_BYTES, parseTrigger, parseWindows, parseAppRecent, record, requestId, type Action, type AppInfo, type AppRecent, type WindowInfo } from "../../packages/contracts/index.js";
+import { appId, exact, Fault, ICON_SETS, iconId, iconQuery, iconScope, iconSet, MAX_CONFIG_BYTES, parseApprovalAnswer, parseTrigger, parseWindows, parseAppRecent, record, requestId, type Action, type AppInfo, type AppRecent, type WindowInfo } from "../../packages/contracts/index.js";
 import { Auth, SESSION_MS } from "./auth.js";
 import { ConfigStore, configurationFile } from "./store.js";
 import { Scheduler } from "./scheduler.js";
@@ -16,6 +16,8 @@ import { importPreview } from "./layout.js";
 import type { DeviceAssignments } from "./device-assignments.js";
 import { AppIcons, appIconIds, MAX_ICON_REPLY_BYTES } from "./app-icons.js";
 import { IconSearch, MAX_LIBRARY_REPLY_BYTES, MAX_SEARCH_REPLY_BYTES, type IconLibrary, type IconSource } from "./icon-library.js";
+import type { Approvals } from "./approvals.js";
+import { APPROVAL_TOOLS, type ApprovalHooks, type ApprovalTool } from "./approval-hooks.js";
 import { parseSubscriptionProviders } from "../../packages/contracts/subscription.js";
 import type { SubscriptionUsage } from "./subscriptions.js";
 import type { RunningApps } from "./running-apps.js";
@@ -40,6 +42,9 @@ interface Options {
   // T115 (ADR-099): the running Mac apps of the Dock bar. `wanted` starts or stops the observer; the Host asks for it only while some layout shows the Dock.
   runningApps?: Pick<RunningApps, "snapshot" | "onChange" | "wanted">;
   dockDebounceMs?: number;
+  // T127 (ADR-111): the AI permission approvals waiting for a device, and the installer of the tools' hooks (Mac management only). Without them the Host offers neither.
+  approvals?: Approvals;
+  approvalHooks?: ApprovalHooks;
 }
 const staticFiles = new Map([
   ["/", ["../../apps/web/index.html", "text/html; charset=utf-8"]],
@@ -96,6 +101,7 @@ const staticFiles = new Map([
   ["/apps/web/widgets/subscription.js", ["../../apps/web/widgets/subscription.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/subscription-client.js", ["../../apps/web/subscription-client.js", "text/javascript; charset=utf-8"]],
   ["/packages/contracts/subscription.js", ["../../packages/contracts/subscription.js", "text/javascript; charset=utf-8"]],
+  ["/apps/web/approvals.js", ["../../apps/web/approvals.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/mac-dock.js", ["../../apps/web/mac-dock.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/full-screen.js", ["../../apps/web/full-screen.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/zones.js", ["../../apps/web/zones.js", "text/javascript; charset=utf-8"]],
@@ -194,6 +200,18 @@ export function createHost(options: Options) {
             default: throw new Fault("NOT_FOUND", "Not found.", 404);
           }
           return;
+        }
+        if (path.startsWith("/api/admin/approvals/")) {
+          // T127 (ADR-111): the tools' hook files, edited only from this Mac's management page.
+          const hooks = options.approvalHooks;
+          if (path === "/api/admin/approvals/state") { exact(input, []); json(res, 200, { available: !!hooks, tools: hooks?.state() ?? [] }); return; }
+          if (path !== "/api/admin/approvals/install" && path !== "/api/admin/approvals/remove") throw new Fault("NOT_FOUND", "Not found.", 404);
+          if (!hooks) throw new Fault("APPROVALS_UNAVAILABLE", "AI approvals are unavailable on this Host.", 404);
+          const tool = exact(input, ["tool"]).tool;
+          if (!APPROVAL_TOOLS.includes(tool as ApprovalTool)) throw new Fault("INVALID_INPUT", "Choose Claude Code or Codex.");
+          const change = path.endsWith("/install") ? hooks.install(tool as ApprovalTool) : hooks.remove(tool as ApprovalTool);
+          admin.authenticate(req.headers.cookie);
+          json(res, 200, { ...change, tools: hooks.state() }); return;
         }
         switch (path) {
           case "/api/admin/login": {
@@ -312,6 +330,12 @@ export function createHost(options: Options) {
           json(res, 200, store.setDockOptions(layoutOf(device!.id), obj.options)); events.publish(); break;
         }
         case "/api/running-apps": exact(input, []); json(res, 200, runningNow()); break;
+        case "/api/approvals/answer": {
+          // T127 (ADR-111): a device answers one pending AI permission request. It takes no scheduler lock and no confirmation; the first answer wins, anything else is a 409.
+          const answer = parseApprovalAnswer(input);
+          if (!options.approvals) throw new Fault("APPROVAL_GONE", "This request was already answered, withdrawn or expired.", 409);
+          json(res, 200, { outcome: options.approvals.answer(answer.id, answer.decision, device!.id) }); break;
+        }
         case "/api/dock/activate": {
           // T115: the Dock can only bring an app that is running right now to the front (the app.open path); it cannot launch or run anything else.
           const obj = exact(input, ["requestId", "appId"]), id = requestId(obj.requestId), target = appId(obj.appId), layout = layoutOf(device!.id);
@@ -417,11 +441,14 @@ export function createHost(options: Options) {
   server.requestTimeout = 10_000; server.headersTimeout = 10_000; server.timeout = 10_000;
   server.keepAliveTimeout = 5000; server.maxConnections = 32; server.maxRequestsPerSocket = 100;
   const events = attachEvents(server, { origin, auth, available: () => store.available, snapshot: deviceId => ({ instanceId, revision: store.available ? store.revision : 0, layoutRevision: store.available ? store.layoutRevision(layoutOf(deviceId)) : 0, busy: scheduler.busy }), heartbeatMs: options.eventHeartbeatMs,onDisconnect:id=>confirmations.cancel(id),
-    dock: { enabled: deviceId => store.available && store.dock(layoutOf(deviceId)), snapshot: runningNow, debounceMs: options.dockDebounceMs } });
+    dock: { enabled: deviceId => store.available && store.dock(layoutOf(deviceId)), snapshot: runningNow, debounceMs: options.dockDebounceMs },
+    approvals: options.approvals ? () => options.approvals!.list() : undefined });
+  options.approvals?.bind(() => store.available && events.approvalViewers() > 0);
+  const unwatchApprovals = options.approvals?.onChange(() => events.approvals());
   const unwatchRunning = options.runningApps?.onChange(() => events.runningApps());
   syncRunning();
   const unsubscribe = scheduler.onChange((deviceId, execution) => { events.publish(); events.execution(deviceId, execution); });
-  function stopEvents() { unsubscribe(); unwatchRunning?.(); events.stop(); options.admin?.clear();confirmations.clear(); }
+  function stopEvents() { unsubscribe(); unwatchRunning?.(); unwatchApprovals?.(); events.stop(); options.admin?.clear();confirmations.clear(); }
   server.once("close", stopEvents);
   return Object.assign(server, { stopEvents });
 }

@@ -26,6 +26,7 @@ import { initialDeskState, READY_LINE, type DeskState, type ResultState } from "
 import { createRuntime, registerSystemWidgets } from "./widgets/system.js";
 import { createZones, dockReserve, dockStrip, planZones, safeInsets, type Insets } from "./zones.js";
 import { createMacDock } from "./mac-dock.js";
+import { createApprovals } from "./approvals.js";
 import { createSubscriptionClient } from "./subscription-client.js";
 import { isSubscriptionKind, subscriptionProvider, type SubscriptionProvider } from "../../packages/contracts/subscription.js";
 
@@ -211,6 +212,9 @@ const macDock = createMacDock({ host: el("mac-dock"), call: plainCall, layout: (
   // T117 (ADR-101): the apps an app.open key of this layout opens (any page; window.activate keys do not count), for "Hide apps that have an Open app key".
   keyed: () => config ? allComponents(config).flatMap(key => key.action?.type === "app.open" ? [key.action.appId] : []) : [],
   failed: message => queueMicrotask(() => { if (!pending && !unknown && !sending) { result("rejected", "Mac Dock", message); render(); } }) });
+// T127 (ADR-111): AI permission approvals. The card is modal, so the keys behind it (and the confirmation card, if one is open) are inert while it shows; it takes no part in the action lock.
+const approvalsCard = createApprovals({ host: el("approval-card"), toast: el("approval-toast"), call: plainCall, lock: () => syncShellLock() });
+function syncShellLock() { const approving = approvalsCard.open; el("shell").inert = approving || !el("risk-confirm").hidden; el("risk-confirm").inert = approving; }
 // T83 (ADR-078): the toolbar of Edit floats, moves by its grip, collapses to an icon and remembers its place on this device.
 const editBar = createEditBar({ bar: el("edit-toolbar"), row: el("edit-float-row"), grip: el("edit-grip"), chip: el("edit-chip"), collapse: el("edit-collapse") });
 
@@ -698,7 +702,7 @@ function disconnectEvents() {
   cancelRisk();
   connectionEpoch++;
   cancelSync();
-  eventsReady = false; latestState = undefined; iconsStale = true; macDock.disconnected();
+  eventsReady = false; latestState = undefined; iconsStale = true; macDock.disconnected(); approvalsCard.clear();
   clearTimeout(eventTimer);
   const socket = eventSocket; eventSocket = undefined;
   socket?.close();
@@ -714,7 +718,7 @@ function connectEvents() {
   socket.onmessage = message => {
     if (eventSocket !== socket) return;
     try {
-      if (typeof message.data !== "string" || message.data.length > 65_536) throw new Error("Invalid event.");
+      if (typeof message.data !== "string" || message.data.length > 1_048_576) throw new Error("Invalid event.");
       const event = parseHostEvent(JSON.parse(message.data));
       if (event.sequence <= sequence) throw new Error("Out-of-order state event.");
       sequence = event.sequence;
@@ -736,6 +740,9 @@ function connectEvents() {
       } else if (event.type === "running-apps") {
         if (!eventsReady) throw new Error("State must precede running apps.");
         if (connected && !eventsFailed) macDock.apply(event);
+      } else if (event.type === "approvals") {
+        if (!eventsReady) throw new Error("State must precede approvals.");
+        if (connected && !eventsFailed) approvalsCard.apply(event.approvals);
       } else {
         if (!eventsReady) throw new Error("State must precede execution events.");
         if (connected && !eventsFailed) { showExecution(event.execution); macDock.execution(event.execution); }
@@ -748,7 +755,7 @@ function connectEvents() {
     cancelRisk();
     connectionEpoch++;
     cancelSync();
-    clearTimeout(eventTimer); eventSocket = undefined; eventsFailed = true; eventsReady = false; latestState = undefined; connected = false; iconsStale = true; macDock.disconnected();
+    clearTimeout(eventTimer); eventSocket = undefined; eventsFailed = true; eventsReady = false; latestState = undefined; connected = false; iconsStale = true; macDock.disconnected(); approvalsCard.clear();
     if (event.code === 4001) {
       paired = false;
       reconnect.stop();
@@ -835,7 +842,7 @@ async function executeButton(buttonId: string, revision: number, fromEditor = fa
       if(riskIntent!==intent||intent.epoch!==connectionEpoch||!connected||!eventsReady)return;
       if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(challenge.id)||!Number.isSafeInteger(challenge.expiresInMs)||challenge.expiresInMs<1||challenge.expiresInMs>30_000||typeof challenge.label!=="string"||typeof challenge.summary!=="string"||challenge.summary.length>400)throw new Error("Invalid confirmation. Nothing was sent.");
       intent.token=challenge.id;intent.expiresAt=Date.now()+challenge.expiresInMs;
-      text("risk-title",`Run “${challenge.label}”?`);text("risk-summary",challenge.summary);el("risk-confirm").hidden=false;el("shell").inert=true;el("risk-cancel").focus();
+      text("risk-title",`Run “${challenge.label}”?`);text("risk-summary",challenge.summary);el("risk-confirm").hidden=false;syncShellLock();el("risk-cancel").focus();
       riskTimer=setTimeout(()=>{if(riskIntent===intent){cancelRisk("Confirmation expired. Tap the key to review it again.");render();}},challenge.expiresInMs);
     }catch(error){if(riskIntent===intent){cancelRisk((error as Error).message);render();}}
     return;
@@ -844,7 +851,7 @@ async function executeButton(buttonId: string, revision: number, fromEditor = fa
 }
 function cancelRisk(message?:string){
   if(!riskIntent)return;
-  riskIntent=undefined;clearTimeout(riskTimer);el("risk-confirm").hidden=true;el("shell").inert=false;
+  riskIntent=undefined;clearTimeout(riskTimer);el("risk-confirm").hidden=true;syncShellLock();
   if(message)result("rejected","Confirmation cancelled",message);
 }
 async function sendAction(button:Component,revision:number,id:string,confirmation?:string){

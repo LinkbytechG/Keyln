@@ -13,6 +13,9 @@ import { ScriptRegistry } from "./scripts.js";
 import { actionAdapter } from "./shell.js";
 import { ShortcutsCatalog } from "./shortcuts.js";
 import { localManagement } from "./local-management.js";
+import { Approvals } from "./approvals.js";
+import { approvalPath, approvalSocket } from "./approval-socket.js";
+import { ApprovalHooks } from "./approval-hooks.js";
 import { readVersion } from "./version.js";
 import { IconifyClient, IconLibrary } from "./icon-library.js";
 import { AppUsage } from "./app-usage.js";
@@ -53,7 +56,11 @@ try {
   // T115 (ADR-099): observed only while some layout shows the Mac Dock (createHost starts and stops it as that changes).
   runningApps = new RunningApps({ log: message => console.error(message) });
   subscriptionUsage = new SubscriptionUsage((provider, signal) => collectSubscription(provider, dir, signal));
-  const server = createHost({ origin, store, auth, admin, scripts, shortcuts, scheduler, apps, appRecent: () => appUsage!.snapshot(), windows: applicationWindows, appIcon: nativeAppIcon, appIcons: nativeAppIcons,
+  // T127 (ADR-111): AI permission approvals. The socket is optional: if it cannot be opened, Keyln runs without approvals and says why.
+  const approvals = new Approvals();
+  let closeApprovals: (() => Promise<void>) | undefined;
+  try { closeApprovals = await approvalSocket(dir, approvals); } catch (error) { console.error(`AI approvals are off: ${(error as Error).message}`); }
+  const server = createHost({ approvals: closeApprovals ? approvals : undefined, approvalHooks: closeApprovals ? new ApprovalHooks(approvalPath(dir)) : undefined, origin, store, auth, admin, scripts, shortcuts, scheduler, apps, appRecent: () => appUsage!.snapshot(), windows: applicationWindows, appIcon: nativeAppIcon, appIcons: nativeAppIcons,
     iconSearch: new IconifyClient(), iconLibrary, assignments, subscriptions: subscriptionUsage, runningApps,
     tls: { key: readFileSync(join(dir, "tls/server.key")), cert: readFileSync(join(dir, "tls/server.pem")) },
     onPair: (id, name) => console.log(`\nPairing request ${id} from ${JSON.stringify(name)}. Compare this ID on Surface, then type: approve ${id}`),
@@ -85,7 +92,7 @@ try {
   async function shutdown() {
     if (stopping) return; stopping = true;
     clearInterval(refreshShortcuts);scheduler.stop(); terminal.close(); server.stopEvents(); server.closeAllConnections();
-    await Promise.all([appUsage!.stop(),runningApps!.stop(),subscriptionUsage!.stop(),closeManagement(),scheduler.settled(), new Promise<void>(resolve => server.close(() => resolve()))]);
+    await Promise.all([appUsage!.stop(),runningApps!.stop(),subscriptionUsage!.stop(),closeManagement(),closeApprovals?.(),scheduler.settled(), new Promise<void>(resolve => server.close(() => resolve()))]);
     process.exit(0);
   }
   process.once("SIGINT", shutdown); process.once("SIGTERM", shutdown);

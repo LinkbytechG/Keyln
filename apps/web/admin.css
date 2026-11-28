@@ -7,3 +7,4 @@ button:disabled,button.primary:disabled,button.danger:disabled{opacity:1;color:#
 .checkbox{min-height:44px;align-items:center}.checkbox input{margin:0}
 input::placeholder,.script-form textarea::placeholder{color:#AAB7CD}
 footer a,.brand{display:inline-flex;align-items:center;min-height:44px}
+.approvals-card{margin-top:22px}.mono-path{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}

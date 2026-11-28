@@ -10,6 +10,9 @@ interface LocalScript {
 interface AdminState { origin: string; expiresAt: number; devices: Device[]; pairing: { expiresAt: number | null; pending: Pending | null };
   scriptRegistry?: { revision: number; scripts: LocalScript[] };
   layout?: { available:boolean;reason:string;backup:{available:boolean;stamp?:string;revision?:number;pages?:number;components?:number;workflows?:number;message:string} } }
+interface ApprovalTool { tool: "claude" | "codex"; name: string; path: string; status: "installed" | "not-installed" | "unreadable"; reason?: string; note?: string }
+interface ApprovalsState { available: boolean; tools: ApprovalTool[]; changed?: boolean; warning?: string }
+let approvalTools: ApprovalsState | undefined;
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const message = element("admin-message"), login = element("admin-login"), dashboard = element("admin-dashboard");
 const codeInput = element<HTMLInputElement>("admin-code"), verify = element<HTMLInputElement>("pair-verify");
@@ -41,6 +44,7 @@ function showLogin(): void {
   generation++;
   backupReview=undefined;restoreUncertain=false;element("backup-confirm").hidden=true;element<HTMLInputElement>("backup-understood").checked=false;
   for (const id of ["backup-state", "backup-message", "backup-review", "layout-recovery-reason"]) element(id).textContent = "";
+  approvalTools = undefined; element("approval-tools").replaceChildren(); element("approvals-message").textContent = "";
   state = undefined; lastState = ""; visibleCode = undefined; confirmDevice = ""; codeInput.value = "";
   element("admin-devices").replaceChildren(); element("pair-code").textContent = "";
   element("script-list").replaceChildren(); loadScript(null);
@@ -114,7 +118,33 @@ function render(): void {
   element("pair-verify-label").hidden = !!pending?.approved;
   element("admin-approve").hidden = !!pending?.approved;
   element("pending-approved").hidden = !pending?.approved;
-  renderDevices(); renderScripts(); refreshButtons();
+  renderDevices(); renderScripts(); renderApprovals(); refreshButtons();
+}
+function renderApprovals(): void {
+  const list = element("approval-tools"); list.replaceChildren();
+  element("approvals-management").hidden = state?.layout?.available === false;
+  if (!approvalTools?.available) { const empty = document.createElement("p"); empty.className = "hint"; empty.textContent = approvalTools ? "AI approvals are unavailable on this Host. See the Host log for the reason." : "Checking…"; list.append(empty); return; }
+  for (const row of approvalTools.tools) {
+    const item = document.createElement("article"), name = document.createElement("h3"), status = document.createElement("p"), path = document.createElement("p"), actions = document.createElement("div");
+    item.className = "device"; item.dataset.tool = row.tool; name.textContent = row.name;
+    status.textContent = row.status === "installed" ? "Installed" : row.status === "not-installed" ? "Not installed" : `Can't read: ${row.reason ?? "unknown reason"}`;
+    path.className = "hint mono-path"; path.textContent = row.path; actions.className = "actions";
+    const install = document.createElement("button"), remove = document.createElement("button");
+    install.type = "button"; install.className = "primary"; install.textContent = row.status === "installed" ? "Reinstall" : "Install"; install.disabled = row.status === "unreadable";
+    remove.type = "button"; remove.textContent = "Remove"; remove.disabled = row.status === "unreadable";
+    install.onclick = () => void changeApprovals(row, "install"); remove.onclick = () => void changeApprovals(row, "remove");
+    actions.append(install, remove); item.append(name, status, path);
+    if (row.note) { const note = document.createElement("p"); note.className = "hint"; note.textContent = row.note; item.append(note); }
+    item.append(actions); list.append(item);
+  }
+}
+async function changeApprovals(row: ApprovalTool, action: "install" | "remove"): Promise<void> {
+  await operate(async () => {
+    const result = await post<ApprovalsState>(`approvals/${action}`, { tool: row.tool });
+    approvalTools = result;
+    const done = result.changed ? (action === "install" ? `Installed for ${row.name}.` : `Removed from ${row.name}.`) : (action === "install" ? `${row.name} was already installed.` : `Keyln had nothing to remove for ${row.name}.`);
+    element("approvals-message").textContent = [done, result.warning ?? ""].filter(Boolean).join(" ");
+  });
 }
 
 function clearScriptReview(): void {
@@ -247,6 +277,9 @@ async function sync(force = false, expected = generation): Promise<void> {
   if (expected !== generation) return;
   const pending = state?.pairing.pending;
   const completed = pending && next.devices.some(device => device.id === pending.id);
+  // AI approvals are a side section: if their state cannot be read, the rest of the page still works.
+  if (force || !approvalTools) { try { approvalTools = await post<ApprovalsState>("approvals/state"); } catch { approvalTools = { available: false, tools: [] }; } }
+  if (expected !== generation) return;
   const first = !state; state = next;
   if (first) loadScript(null);
   if (force || serialized !== lastState) { lastState = serialized; render(); }

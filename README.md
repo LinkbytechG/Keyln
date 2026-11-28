@@ -171,6 +171,16 @@ Scripts are registered and approved **on the Mac** in the management page. The d
 
 The `.command` files in the repository do the same from Finder: Start, Stop, Restart, Manage (login code) and Install-Keyln-Login.
 
+### AI approvals
+
+When Claude Code or Codex asks for permission to run a command or edit a file, a paired device can show the request as a card with **Deny** and **Allow once**. Allow applies to that one request only; Keyln has no "always allow" and never changes what the tool was going to do.
+
+- If no device is connected, nobody answers within two minutes, or anything looks unusual, Keyln gives no answer and the tool asks in its own window or terminal as usual. Keyln only ever allows after an explicit tap on Allow.
+- Turn it on from Mac management (`/admin`, section "AI approvals"): **Install** adds Keyln's hooks to `~/.claude/settings.json` (Claude Code) or `~/.codex/hooks.json` (Codex), keeps every other entry as it was, and writes a backup next to the file (`*.keyln.bak`). **Remove** takes only Keyln's entries out again. Keyln never edits `~/.codex/config.toml`.
+- Codex asks you to trust a new or changed hook once: after installing, open `/hooks` in Codex and trust the Keyln hook. Removing Keyln's entry can shift the position of hooks listed after it, so Codex may ask to trust those again.
+- The hooks talk to the Host through a private Unix socket in the data folder (`approval.sock`, owner only). No extra network port is opened. Requests are held in memory only and are not written to disk; the log records an outcome per request but never the command, path or project.
+- If you also use other tools that answer permission requests, the result of several approval hooks answering at once is up to Claude Code or Codex. Using Keyln next to them has not been tested yet.
+
 ## Security model
 
 - The Mac listens only on the address you chose, over HTTPS/WSS with its own CA. Certificate warnings must never be bypassed.
@@ -178,6 +188,7 @@ The `.command` files in the repository do the same from Finder: Start, Stop, Res
 - A device can only trigger actions already saved on the Mac, by ID. There is no endpoint that accepts an arbitrary command.
 - The management page (`/admin`) only accepts connections from the Mac itself and needs its own short-lived login code.
 - One action runs at a time; busy requests are rejected, not queued.
+- AI approvals use a separate owner-only Unix socket that can only submit and withdraw approval requests; it cannot read the management login code or run anything.
 
 If you find a security problem, please report it privately rather than in a public issue.
 

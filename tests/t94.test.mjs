@@ -51,7 +51,7 @@ test('T94 initialConfig is v3: an empty library and one layout named Surface (de
   assert.deepEqual(doc,{format:'keyln.config',version:3,library:{revision:0,keys:[]},layouts:[{name:'Surface',revision:0,theme:'braun',gridSize:'standard',
     widgets:[{id:'main',kind:'pages',pages:[{id:'page-1',name:'Page 1',widgets:[]}]}]}],defaultLayout:'Surface'});
   assert.deepEqual(C.initialView(),{format:'keyln.config',version:2,revision:0,gridSize:'standard',widgets:[{id:'main',kind:'pages',pages:[{id:'page-1',name:'Page 1',widgets:[]}]}],layoutName:'Surface',layoutRevision:0});
-  assert.equal(C.EVENT_PROTOCOL,'keyln.events.v4');assert.equal(C.EVENT_PROTOCOL_V3,'keyln.events.v3');
+  assert.equal(C.EVENT_PROTOCOL,'keyln.events.v5');assert.equal(C.EVENT_PROTOCOL_V3,'keyln.events.v3');
 });
 test('T94 strict v3 parse: shape, references, duplicate placements, unknown workflows, unique trimmed names, defaultLayout, size',()=>{
   const good=twoLayouts(),bad=(mutate,code='INVALID_INPUT')=>{const doc=clone(good);mutate(doc);assert.throws(()=>C.parseConfigDocument(doc),fault(code));};

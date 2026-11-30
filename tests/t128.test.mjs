@@ -7,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {request} from 'node:https';
 import * as C from '../dist/packages/contracts/index.js';
 import * as X from '../dist/packages/contracts/fx-rates.js';
-import {FxRates,parseRange,FX_ORIGIN,FX_REFRESH_MS,FX_RETRY_MS,FX_LIMITS} from '../dist/apps/host/fx-rates.js';
+import {FxRates,parseRates,FX_ORIGIN,FX_REFRESH_MS,FX_RETRY_MS,FX_LIMITS} from '../dist/apps/host/fx-rates.js';
 import {fxRatesWidget,formatRate,changeOf,dataDate,fxAge,FX_ROWS} from '../dist/apps/web/widgets/fx-rates.js';
 import {createRegistry} from '../dist/apps/web/widgets/registry.js';
 import {registerSystemWidgets} from '../dist/apps/web/widgets/system.js';
@@ -31,9 +31,9 @@ const NOW=Date.UTC(2026,10,30,12,0,0);
 const HOUR=3_600_000;
 
 // ---- contracts ----------------------------------------------------------------------------------------------------------------------------
-test('T128 the currency list is the 30 ECB currencies, baked in, with defaults that are valid',()=>{
- assert.deepEqual([...X.FX_CODES],'AUD BRL CAD CHF CNY CZK DKK EUR GBP HKD HUF IDR ILS INR ISK JPY KRW MXN MYR NOK NZD PHP PLN RON SEK SGD THB TRY USD ZAR'.split(' '));
- for(const currency of X.FX_CURRENCIES)assert.match(currency.name,/^[A-Z][\w' ÀÁ-ÿ.-]+$/u);
+test('T128 the baked-in currency list keeps the original 30 codes (T129 widened it to 161) and the defaults are valid',()=>{
+ for(const code of 'AUD BRL CAD CHF CNY CZK DKK EUR GBP HKD HUF IDR ILS INR ISK JPY KRW MXN MYR NOK NZD PHP PLN RON SEK SGD THB TRY USD ZAR'.split(' '))assert.ok(X.isFxCode(code),code);
+ for(const currency of X.FX_CURRENCIES)assert.match(currency.name,/^[A-Z][\w' ÀÁ-ÿ().-]+$/u);
  assert.equal(X.fxName('JPY'),'Japanese yen');assert.equal(X.fxName('???'),'???');
  assert.deepEqual(X.parseFxSettings(X.FX_DEFAULT_BASE,X.FX_DEFAULT_QUOTES),{base:'USD',quotes:['CNY','HKD','JPY','EUR']});
  assert.equal(X.FX_MAX_QUOTES,6);
@@ -99,12 +99,11 @@ test('T128 the Host collects what the widgets ask for, grouped per base across e
 
 // ---- the Host poller ----------------------------------------------------------------------------------------------------------------------
 const reply=(body,init={status:200})=>new Response(typeof body==='string'?body:JSON.stringify(body),init);
-// Rates by symbol: the last day is 1%, 2% and 2% above the day before, whatever the base.
+// A Frankfurter v2 answer: a flat array of rows. Rates by position in the request: the last day is 1%, 2% and 2% above the day before, whatever the base.
 const LAST=[101,204,306,408,510,612],PREV=[100,200,300,400,500,600];
 const standard=(url,days=['2026-11-26','2026-11-27'])=>{
- const u=new URL(url),symbols=u.searchParams.get('symbols').split(',');
- return {amount:1,base:u.searchParams.get('base'),start_date:days[0],end_date:days.at(-1),
-  rates:Object.fromEntries(days.map((day,at)=>[day,Object.fromEntries(symbols.map((s,i)=>[s,at===days.length-1?LAST[i]:PREV[i]]))]))};
+ const u=new URL(url),symbols=u.searchParams.get('quotes').split(',');
+ return days.flatMap((date,at)=>symbols.map((quote,i)=>({date,base:u.searchParams.get('base'),quote,rate:at===days.length-1?LAST[i]:PREV[i]})));
 };
 function harness(over={},wants=[{base:'USD',quotes:['CNY','HKD']}]){
  const h={now:NOW,wants,calls:[],logs:[],sleeps:[],handler:async url=>reply(standard(url))};
@@ -123,12 +122,12 @@ test('T128 no FX widget means no network request at all, whatever asks',async t=
  const broken=harness({wanted:()=>{throw new Error('layout unreadable');}});broken.fx.tick();assert.deepEqual(broken.fx.read(),[]);assert.equal(broken.calls.length,0);
 });
 
-test('T128 one range request per base: union of its symbols, only codes in the URL, no credentials, no redirects',async t=>{
+test('T128 one request per base: union of its symbols, only codes in the URL, no credentials, no redirects',async t=>{
  const h=harness({},[{base:'USD',quotes:['JPY','CNY']},{base:'USD',quotes:['CNY','HKD']},{base:'EUR',quotes:['USD']},{base:'USD',quotes:['USD']}]);t.after(()=>h.fx.stop());
  const out=await h.read();
  assert.equal(h.calls.length,2,'USD is requested once for both widgets');
  const urls=h.calls.map(call=>call.url).sort();
- assert.deepEqual(urls,[`${FX_ORIGIN}/v1/2026-11-20..?base=EUR&symbols=USD`,`${FX_ORIGIN}/v1/2026-11-20..?base=USD&symbols=CNY,HKD,JPY`]);
+ assert.deepEqual(urls,[`${FX_ORIGIN}/v2/rates?base=EUR&quotes=USD&from=2026-11-20`,`${FX_ORIGIN}/v2/rates?base=USD&quotes=CNY,HKD,JPY&from=2026-11-20`]);
  for(const call of h.calls){
   assert.equal(call.init.method,'GET');assert.equal(call.init.redirect,'error');assert.ok(call.init.signal instanceof AbortSignal);
   assert.deepEqual(Object.keys(call.init.headers).sort(),['Accept','User-Agent']);assert.equal(call.init.body,undefined);assert.equal(call.init.credentials,undefined);
@@ -137,21 +136,22 @@ test('T128 one range request per base: union of its symbols, only codes in the U
  const usd=out.find(row=>row.base==='USD');assert.deepEqual(usd.quotes.map(q=>q.code),['CNY','HKD','JPY']);
 });
 
-test('T128 the range request starts ten days back and the last two dates give the rate and the previous working day',async t=>{
+test('T128 the request starts ten days back and each quote\'s last two dates give its rate and its previous publication',async t=>{
  const h=harness({},[{base:'USD',quotes:['CNY','HKD','JPY']}]);t.after(()=>h.fx.stop());
  h.handler=async url=>reply(standard(url,['2026-11-25','2026-11-26','2026-11-27']));
  const [row]=await h.read();
- assert.match(h.calls[0].url,/\/v1\/2026-11-20\.\.\?/);
- assert.equal(row.status,'ready');assert.equal(row.date,'2026-11-27');assert.equal(row.previousDate,'2026-11-26');
- assert.deepEqual(row.quotes,[{code:'CNY',rate:101,previous:100},{code:'HKD',rate:204,previous:200},{code:'JPY',rate:306,previous:300}]);
+ assert.match(h.calls[0].url,/\/v2\/rates\?.*&from=2026-11-20$/);
+ const dates={date:'2026-11-27',previousDate:'2026-11-26'};
+ assert.equal(row.status,'ready');assert.equal(row.date,'2026-11-27');
+ assert.deepEqual(row.quotes,[{code:'CNY',rate:101,previous:100,...dates},{code:'HKD',rate:204,previous:200,...dates},{code:'JPY',rate:306,previous:300,...dates}]);
  assert.equal(row.updatedAt,NOW);assert.equal(row.checkedAt,NOW);
- assert.deepEqual(Object.keys(row).sort(),['base','checkedAt','date','previousDate','quotes','status','updatedAt']);
+ assert.deepEqual(Object.keys(row).sort(),['base','checkedAt','date','quotes','status','updatedAt']);
  // Only one date in the range: the rate is known, the change is not.
  const one=harness({},[{base:'USD',quotes:['CNY']}]);t.after(()=>one.fx.stop());one.handler=async url=>reply(standard(url,['2026-11-27']));
- const [single]=await one.read();assert.equal(single.previousDate,null);assert.deepEqual(single.quotes,[{code:'CNY',rate:101,previous:null}]);
+ const [single]=await one.read();assert.deepEqual(single.quotes,[{code:'CNY',rate:101,previous:null,date:'2026-11-27',previousDate:null}]);
  // The window follows the clock (month and year boundaries).
  const early=harness({now:()=>Date.UTC(2027,0,5,3)},[{base:'USD',quotes:['CNY']}]);t.after(()=>early.fx.stop());early.fx.tick();await early.fx.settled();
- assert.match(early.calls[0].url,/\/v1\/2026-12-26\.\.\?/);
+ assert.match(early.calls[0].url,/&from=2026-12-26$/);
 });
 
 test('T128 one log line per fetch outcome: base, symbol count, ok and milliseconds, never the answer',async t=>{
@@ -161,7 +161,7 @@ test('T128 one log line per fetch outcome: base, symbol count, ok and millisecon
  assert.equal(h.logs.length,1);assert.deepEqual(h.logs[0],{fx:'fetch',base:'USD',symbols:2,ok:true,attempts:1,ms:250});
  h.now+=FX_REFRESH_MS;h.handler=async()=>reply('UPSTREAM SECRET TEXT api-key=abc',{status:503});await h.read();
  assert.equal(h.logs.length,2);assert.equal(h.logs[1].ok,false);assert.equal(h.logs[1].attempts,FX_LIMITS.attempts);
- assert.doesNotMatch(JSON.stringify(h.logs),/SECRET|abc|<|rates|amount/);
+ assert.doesNotMatch(JSON.stringify(h.logs),/SECRET|abc|<|rates|amount|quote/);
 });
 
 test('T128 the rates are fetched hourly on a fake clock, not before',async t=>{
@@ -198,22 +198,24 @@ test('T128 a request that does not answer is cut off by the timeout, and stoppin
  stopping.now+=5*HOUR;stopping.fx.tick();assert.equal(stopping.calls.length,1,'a stopped poller never asks again');
 });
 
-test('T128 oversized and malformed answers are rejected whole and never shown',async t=>{
- const good=standard('https://x/?base=USD&symbols=CNY,HKD');
- const row=(extra,date='2026-11-27')=>({...good,rates:{[date]:{CNY:6.6,HKD:7.8,...extra}}});
+test('T128 oversized and malformed answers are rejected whole and never shown (T129: the v2 shape)',async t=>{
+ const day='2026-11-27',r=(quote,rate,over={})=>({date:day,base:'USD',quote,rate,...over});
+ const good=[r('CNY',6.6),r('HKD',7.8)];
  const cases={
-  'not json':'<html>oops</html>','empty':'','null':'null','array':'[]','empty rates':{...good,rates:{}},'rates array':{...good,rates:[]},
-  'wrong base':{...good,base:'EUR'},'no base':{rates:good.rates},
-  'negative':row({CNY:-1}),'zero':row({CNY:0}),'string':row({CNY:'6.6'}),'null rate':row({CNY:null}),'infinity':'{"base":"USD","rates":{"2026-11-27":{"CNY":1e400,"HKD":7.8}}}',
-  'huge':row({CNY:1e12}),'unknown code':row({XXX:1}),'not asked':row({JPY:150}),'lowercase code':row({cny:1}),
-  'bad date':{...good,rates:{'2026-13-45':{CNY:6.6,HKD:7.8}}},'day first':{...good,rates:{'27-11-2026':{CNY:6.6,HKD:7.8}}},'impossible day':{...good,rates:{'2026-02-30':{CNY:6.6,HKD:7.8}}},
-  'missing symbol on the last day':{...good,rates:{'2026-11-26':{CNY:6.6,HKD:7.8},'2026-11-27':{CNY:6.6}}},
-  'row not an object':{...good,rates:{'2026-11-27':7}},
-  'too many days':{...good,rates:Object.fromEntries(Array.from({length:FX_LIMITS.maxDates+1},(_,i)=>[new Date(Date.UTC(2026,0,1+i)).toISOString().slice(0,10),{CNY:6.6,HKD:7.8}]))},
-  'server error':['x',{status:500}],'not found':['x',{status:404}],'redirect':['',{status:302,headers:{location:'https://evil.invalid/'}}],
+  'not json':'<html>oops</html>','empty':'','null':'null','object':{},'v1 shape':{base:'USD',rates:{[day]:{CNY:6.6,HKD:7.8}}},'empty array':[],'error body':{status:422,message:'invalid currency: XYZ'},
+  'row is not an object':[r('CNY',6.6),7],'row is an array':[['CNY']],
+  'wrong base':[r('CNY',6.6,{base:'EUR'}),r('HKD',7.8)],'no base':[{date:day,quote:'CNY',rate:6.6}],
+  'extra key':[r('CNY',6.6,{extra:1})],'missing rate':[{date:day,base:'USD',quote:'CNY'}],'missing date':[{base:'USD',quote:'CNY',rate:6.6}],
+  'negative':[r('CNY',-1)],'zero':[r('CNY',0)],'string rate':[r('CNY','6.6')],'null rate':[r('CNY',null)],'infinity':'[{"date":"2026-11-27","base":"USD","quote":"CNY","rate":1e400}]','huge':[r('CNY',1e12)],
+  'unknown code':[r('XXX',1)],'not asked':[r('JPY',150)],'lowercase code':[r('cny',1)],'crypto code':[r('BTC',1)],'quote not a string':[r(7,1)],
+  'bad date':[r('CNY',6.6,{date:'2026-13-45'})],'day first':[r('CNY',6.6,{date:'27-11-2026'})],'impossible day':[r('CNY',6.6,{date:'2026-02-30'})],'date not a string':[r('CNY',6.6,{date:20261127})],
+  'duplicate':[r('CNY',6.6),r('CNY',6.7)],'duplicate with the same rate':[r('CNY',6.6),r('CNY',6.6)],
+  'one odd row among good ones':[r('CNY',6.6),r('HKD',7.8),r('HKD',-7.8,{date:'2026-11-26'})],
+  'too many rows':Array.from({length:FX_LIMITS.maxDates*2+1},(_,i)=>r(i%2?'HKD':'CNY',6.6,{date:new Date(Date.UTC(2026,0,1+Math.floor(i/2))).toISOString().slice(0,10)})),
+  'server error':['x',{status:500}],'unprocessable':['{"status":422,"message":"invalid currency: XYZ"}',{status:422}],'not found':['x',{status:404}],'redirect':['',{status:302,headers:{location:'https://evil.invalid/'}}],
  };
  for(const [name,body] of Object.entries(cases)){
-  const h=harness();t.after(()=>h.fx.stop());h.handler=async()=>Array.isArray(body)?reply(...body):reply(typeof body==='string'?body:JSON.stringify(body));
+  const h=harness();t.after(()=>h.fx.stop());h.handler=async()=>Array.isArray(body)&&typeof body[0]==='string'&&body.length===2&&typeof body[1]==='object'&&!Array.isArray(body[1])?reply(...body):reply(typeof body==='string'?body:JSON.stringify(body));
   const [out]=await h.read();assert.equal(out.status,'unavailable',name);assert.deepEqual(out.quotes,[],name);assert.equal(h.logs[0].ok,false,name);
  }
  // Oversized: by the declared length and by the bytes actually sent.
@@ -222,9 +224,11 @@ test('T128 oversized and malformed answers are rejected whole and never shown',a
  const declared=harness({limits:{bytes:200}});t.after(()=>declared.fx.stop());declared.handler=async()=>reply(JSON.stringify(good),{status:200,headers:{'content-length':'999999'}});assert.equal((await declared.read())[0].status,'unavailable');
  const fits=harness({limits:{bytes:2000}});t.after(()=>fits.fx.stop());fits.handler=async url=>reply(standard(url));assert.equal((await fits.read())[0].status,'ready');
  assert.equal(FX_LIMITS.bytes,262_144);
- // The parser itself: a good answer, and an unknown field at the top is ignored (the service may add some) while a bad number is not.
- const parsed=parseRange({...good,amount:1,extra:'x',rates:{'2026-11-26':{CNY:6.5,HKD:7.7},'2026-11-27':{CNY:6.6,HKD:7.8}}},'USD',['CNY','HKD']);
- assert.equal(parsed.date,'2026-11-27');assert.equal(parsed.previousDate,'2026-11-26');assert.deepEqual(parsed.rates.get('CNY'),{rate:6.6,previous:6.5});
+ // The parser itself: a good answer in any order; a currency with no row is left out; no row at all is a failure.
+ const parsed=parseRates([r('HKD',7.8),r('CNY',6.5,{date:'2026-11-26'}),r('CNY',6.6)],'USD',['CNY','HKD','MOP']);
+ assert.equal(parsed.date,day);assert.deepEqual(parsed.rates.get('CNY'),{rate:6.6,previous:6.5,date:day,previousDate:'2026-11-26'});
+ assert.deepEqual(parsed.rates.get('HKD'),{rate:7.8,previous:null,date:day,previousDate:null});assert.equal(parsed.rates.has('MOP'),false);
+ assert.throws(()=>parseRates([],'USD',['CNY']));
 });
 
 test('T128 ready becomes stale after two hours of failed attempts or a data date older than six days, and recovers on the next good answer',async t=>{
@@ -235,7 +239,7 @@ test('T128 ready becomes stale after two hours of failed attempts or a data date
  h.now=NOW+2*HOUR;[row]=await h.read();assert.equal(row.status,'ready','exactly two hours');
  h.now=NOW+2*HOUR+60_000;[row]=await h.read();assert.equal(row.status,'stale');assert.equal(row.quotes.length,2,'the last good rates stay on show');assert.equal(row.updatedAt,NOW);assert.equal(row.date,'2026-11-27');
  h.handler=async url=>reply(standard(url));h.now+=FX_RETRY_MS;[row]=await h.read();assert.equal(row.status,'ready');assert.equal(row.updatedAt,h.now);
- // An old data date is stale at once (the ECB publishes on working days only, so a few days are normal).
+ // An old data date is stale at once (central banks publish on working days only, so a few days are normal).
  const old=harness();t.after(()=>old.fx.stop());old.handler=async url=>reply(standard(url,['2026-11-23','2026-11-24']));
  assert.equal((await old.read())[0].status,'stale');
  const weekend=harness();t.after(()=>weekend.fx.stop());weekend.handler=async url=>reply(standard(url,['2026-11-26','2026-11-27']));weekend.now=Date.UTC(2026,10,30,23,0,0);
@@ -252,8 +256,8 @@ test('T128 a layout that gains a base or a quote is fetched soon, and one that l
  const h=harness({},[{base:'USD',quotes:['CNY']}]);t.after(()=>h.fx.stop());
  await h.read();assert.equal(h.calls.length,1);
  h.now+=60_000;h.wants=[{base:'USD',quotes:['CNY','JPY']}];
- const out=await h.read();assert.equal(h.calls.length,2,'a new quote does not wait for the hour');assert.match(h.calls[1].url,/symbols=CNY,JPY$/);assert.deepEqual(out[0].quotes.map(q=>q.code),['CNY','JPY']);
- h.wants=[{base:'USD',quotes:['CNY','JPY']},{base:'GBP',quotes:['EUR']}];await h.read();assert.equal(h.calls.length,3);assert.match(h.calls[2].url,/base=GBP&symbols=EUR$/);
+ const out=await h.read();assert.equal(h.calls.length,2,'a new quote does not wait for the hour');assert.match(h.calls[1].url,/quotes=CNY,JPY&from=/);assert.deepEqual(out[0].quotes.map(q=>q.code),['CNY','JPY']);
+ h.wants=[{base:'USD',quotes:['CNY','JPY']},{base:'GBP',quotes:['EUR']}];await h.read();assert.equal(h.calls.length,3);assert.match(h.calls[2].url,/base=GBP&quotes=EUR&from=/);
  // Dropping a quote needs no request and only the quotes that are asked for are handed over.
  h.wants=[{base:'USD',quotes:['JPY']}];const [usd]=await h.read();assert.equal(h.calls.length,3);assert.deepEqual(usd.quotes.map(q=>q.code),['JPY']);
  // A new quote while the last try failed waits for the retry time instead of hammering the service.
@@ -284,9 +288,9 @@ test('T128 the route hands cached rates to a paired device only; the Host fetche
  const first=JSON.parse((await send('/api/fx-rates',{},{cookie})).text);assert.equal(first.rates.length,1);assert.equal(first.rates[0].base,'USD');
  await h.fx.settled();
  const second=await send('/api/fx-rates',{},{cookie});assert.equal(second.status,200);const body=JSON.parse(second.text);
- assert.equal(h.calls.length,1);assert.equal(body.rates[0].status,'ready');assert.deepEqual(body.rates[0].quotes,[{code:'CNY',rate:101,previous:100},{code:'JPY',rate:204,previous:200}]);
- assert.deepEqual(Object.keys(body.rates[0]).sort(),['base','checkedAt','date','previousDate','quotes','status','updatedAt']);
- assert.doesNotMatch(second.text,/amount|start_date|end_date|frankfurter|User-Agent/);
+ assert.equal(h.calls.length,1);assert.equal(body.rates[0].status,'ready');assert.deepEqual(body.rates[0].quotes,[{code:'CNY',rate:101,previous:100,date:'2026-11-27',previousDate:'2026-11-26'},{code:'JPY',rate:204,previous:200,date:'2026-11-27',previousDate:'2026-11-26'}]);
+ assert.deepEqual(Object.keys(body.rates[0]).sort(),['base','checkedAt','date','quotes','status','updatedAt']);
+ assert.doesNotMatch(second.text,/amount|start_date|end_date|frankfurter|User-Agent|iso_/);
  assert.deepEqual(X.parseFxReply(body).map(row=>row.base),['USD'],'what the route sends is what the page accepts');
  assert.equal(second.headers['cache-control'],'no-store');
  // The page never contacts the rate service: the CSP still allows only this origin and its event socket.
@@ -300,7 +304,7 @@ test('T128 the route hands cached rates to a paired device only; the Host fetche
 });
 
 test('T128 the browser code never names the rate service and the README says what the Host contacts',()=>{
- for(const file of ['apps/web/widgets/fx-rates.ts','apps/web/fx-client.ts','apps/web/widget-settings.ts','apps/web/app.ts','apps/web/index.html','packages/contracts/fx-rates.ts'])
+ for(const file of ['apps/web/widgets/fx-rates.ts','apps/web/fx-client.ts','apps/web/widget-settings.ts','apps/web/app.ts','packages/contracts/fx-rates.ts','apps/web/fx-search.ts','apps/web/select-menu.ts'])
   assert.doesNotMatch(readFileSync(file,'utf8'),/frankfurter/i,file);
  const readme=readFileSync('README.md','utf8');
  assert.match(readme,/api\.frankfurter\.dev/);assert.match(readme,/exchange rates/i);
@@ -308,18 +312,20 @@ test('T128 the browser code never names the rate service and the README says wha
 });
 
 // ---- the page: client and widget --------------------------------------------------------------------------------------------------------
-const snapshot=(over={})=>({base:'USD',status:'ready',date:'2026-11-27',previousDate:'2026-11-26',updatedAt:NOW-2*HOUR,checkedAt:NOW-HOUR,
- quotes:[{code:'CNY',rate:6.6544,previous:6.6777},{code:'HKD',rate:7.8282,previous:7.8282},{code:'JPY',rate:155.34,previous:154.62},{code:'EUR',rate:0.8613,previous:null}],...over});
+const dated=(code,rate,previous,date='2026-11-27',previousDate='2026-11-26')=>({code,rate,previous,date,previousDate:previous===null?null:previousDate});
+const snapshot=(over={})=>({base:'USD',status:'ready',date:'2026-11-27',updatedAt:NOW-2*HOUR,checkedAt:NOW-HOUR,
+ quotes:[dated('CNY',6.6544,6.6777),dated('HKD',7.8282,7.8282),dated('JPY',155.34,154.62),dated('EUR',0.8613,null)],...over});
+const empty={status:'loading',date:null,quotes:[],updatedAt:null,checkedAt:null};
 
 test('T128 reply parsing is strict',()=>{
  assert.deepEqual(X.parseFxReply({rates:[snapshot()]})[0].quotes.length,4);
  assert.deepEqual(X.parseFxReply({rates:[]}),[]);
  const bad=reply=>assert.throws(()=>X.parseFxReply(reply));
  bad({});bad({rates:{}});bad({rates:[snapshot(),snapshot()]});bad({rates:[snapshot({base:'XXX'})]});bad({rates:[snapshot({status:'fine'})]});
- bad({rates:[snapshot({date:'27 Nov'})]});bad({rates:[snapshot({quotes:[{code:'USD',rate:1,previous:1}]})]});bad({rates:[snapshot({quotes:[{code:'CNY',rate:-1,previous:1}]})]});
- bad({rates:[snapshot({quotes:[{code:'CNY',rate:1,previous:0}]})]});bad({rates:[snapshot({quotes:[{code:'CNY',rate:1,previous:1},{code:'CNY',rate:1,previous:1}]})]});
+ bad({rates:[snapshot({date:'27 Nov'})]});bad({rates:[snapshot({quotes:[dated('USD',1,1)]})]});bad({rates:[snapshot({quotes:[dated('CNY',-1,1)]})]});
+ bad({rates:[snapshot({quotes:[dated('CNY',1,0)]})]});bad({rates:[snapshot({quotes:[dated('CNY',1,1),dated('CNY',1,1)]})]});
  bad({rates:[snapshot({date:null})]});bad({rates:[snapshot({updatedAt:'now'})]});bad({rates:[{...snapshot(),extra:1}].map(({extra,...rest})=>({...rest,quotes:'x'}))});
- assert.equal(X.parseFxReply({rates:[snapshot({status:'loading',date:null,previousDate:null,quotes:[],updatedAt:null,checkedAt:null})]})[0].status,'loading');
+ assert.equal(X.parseFxReply({rates:[snapshot({status:'loading',date:null,quotes:[],updatedAt:null,checkedAt:null})]})[0].status,'loading');
 });
 
 test('T128 the page client asks only while an FX widget is placed, asks again soon while data is missing, keeps the last rates when a poll fails and clears them on authorization loss',async t=>{
@@ -329,7 +335,7 @@ test('T128 the page client asks only while an FX widget is placed, asks again so
  const c=createFxClient(v=>values.push(v),async(path,init)=>{
   calls.push({path,init});
   if(mode==='down')throw new Error('network');if(mode==='401')return {ok:false,status:401};if(mode==='500')return {ok:false,status:500};
-  return {ok:true,status:200,json:async()=>({rates:mode==='loading'?[snapshot({status:'loading',date:null,previousDate:null,quotes:[],updatedAt:null,checkedAt:null})]:[snapshot(),snapshot({base:'EUR',quotes:[{code:'USD',rate:1.16,previous:1.15}]})]})};
+  return {ok:true,status:200,json:async()=>({rates:mode==='loading'?[snapshot({status:'loading',date:null,quotes:[],updatedAt:null,checkedAt:null})]:[snapshot(),snapshot({base:'EUR',quotes:[dated('USD',1.16,1.15)]})]})};
  });t.after(()=>{c.stop();globalThis.document=previous;});
  c.sync([],true);await tick();assert.equal(calls.length,0,'no widget, no request');
  c.sync([{base:'USD',quotes:['CNY','HKD','JPY','EUR']}],false);await tick();assert.equal(calls.length,0,'offline, no request');
@@ -343,10 +349,11 @@ test('T128 the page client asks only while an FX widget is placed, asks again so
  c.sync([{base:'EUR',quotes:['USD']},{base:'USD',quotes:['CNY','HKD','JPY','EUR']}],true);await tick();assert.deepEqual(Object.keys(values.at(-1)).sort(),['EUR','USD']);assert.equal(values.at(-1).EUR.status,'unavailable');assert.equal(values.at(-1).USD.status,'stale');
  mode='401';t.mock.timers.tick(FX_POLL_MS);await tick();assert.deepEqual(values.at(-1),{});
  const n=calls.length;t.mock.timers.tick(10*FX_POLL_MS);await tick();assert.equal(calls.length,n,'signed out: no more asking');
- // A currency added to a base already shown asks the Host at once, then again soon until the Host has it.
- const extra=[],c2=createFxClient(v=>extra.push(v),async()=>({ok:true,status:200,json:async()=>({rates:[snapshot()]})}));
- c2.sync([{base:'USD',quotes:['CNY','HKD','JPY','EUR']}],true);await tick();const before=extra.length;c2.sync([{base:'USD',quotes:['CNY','HKD','JPY','EUR','GBP']}],true);await tick();assert.ok(extra.length>before,'a new currency asks at once');
- const asked=extra.length;t.mock.timers.tick(FX_WAIT_MS);await tick();assert.ok(extra.length>asked,'and again after 5 seconds while GBP is missing');
+ // A currency added to a base already shown asks the Host at once, then again soon while the Host answers "loading" for it.
+ let hostMode='ready';const extra=[],c2=createFxClient(v=>extra.push(v),async()=>({ok:true,status:200,json:async()=>({rates:[hostMode==='ready'?snapshot():snapshot({status:'loading'})]})}));
+ c2.sync([{base:'USD',quotes:['CNY','HKD','JPY','EUR']}],true);await tick();const before=extra.length;hostMode='loading';c2.sync([{base:'USD',quotes:['CNY','HKD','JPY','EUR','GBP']}],true);await tick();assert.ok(extra.length>before,'a new currency asks at once');
+ const asked=extra.length;t.mock.timers.tick(FX_WAIT_MS);await tick();assert.ok(extra.length>asked,'and again after 5 seconds while the Host is still fetching GBP');
+ hostMode='ready';t.mock.timers.tick(FX_WAIT_MS);await tick();const settled=extra.length;t.mock.timers.tick(FX_WAIT_MS);await tick();assert.equal(extra.length,settled,'a ready answer without GBP (no rate exists) is not asked again every 5 seconds');
  c2.stop();
  c.stop();assert.equal(listeners.size,0);
 });
@@ -383,16 +390,16 @@ test('T128 the widget draws the base, the rows, the change and the data date and
  assert.match(w.rows()[1].textContent,/0[.,]00%/);assert.equal(w.rows()[1].find(n=>n.className==='fx-change').dataset.dir,'flat');
  assert.match(w.rows()[2].textContent,/▲ 0[.,]47%/);assert.equal(w.rows()[2].find(n=>n.className==='fx-change').dataset.dir,'up');
  assert.equal(w.rows()[3].find(n=>n.className==='fx-change').textContent,'—','no previous day: no change shown');assert.equal(w.rows()[3].find(n=>n.className==='fx-change').dataset.dir,'unknown');
- const foot=w.element.find(n=>n.className==='fx-foot');assert.match(foot.textContent,/^ECB · .*27.* · Updated 2h ago$/);assert.equal(w.element.dataset.stale,'false');assert.notEqual(foot.dataset.warning,'true');
+ const foot=w.element.find(n=>n.className==='fx-foot');assert.match(foot.textContent,/^Central banks · .*27.* · 2h ago$/);assert.equal(w.element.dataset.stale,'false');assert.notEqual(foot.dataset.warning,'true');
  // Three rows or fewer have room for the currency name; six rows fit without names.
  w.currencies('USD',['CNY','HKD','JPY']);w.update(state({USD:snapshot()}));assert.equal(w.rows().length,3);assert.match(w.rows()[0].textContent,/Chinese yuan/);
- w.currencies('USD',['CNY','HKD','JPY','EUR','GBP','CHF']);w.update(state({USD:snapshot({quotes:['CNY','HKD','JPY','EUR','GBP','CHF'].map((code,i)=>({code,rate:1+i,previous:1}))})}));
+ w.currencies('USD',['CNY','HKD','JPY','EUR','GBP','CHF']);w.update(state({USD:snapshot({quotes:['CNY','HKD','JPY','EUR','GBP','CHF'].map((code,i)=>dated(code,1+i,1))})}));
  assert.equal(w.rows().length,6);assert.equal(w.element.all(n=>n.className==='fx-currency').length,0);
  // M shows the first two.
  w.preset('M');assert.equal(w.element.dataset.compact,'true');assert.equal(w.rows().length,2);assert.deepEqual(w.rows().map(r=>r.getAttribute('data-code')),['CNY','HKD']);
  assert.match(w.element.find(n=>n.className==='fx-foot').textContent,/2h ago/);assert.doesNotMatch(w.element.find(n=>n.className==='fx-foot').textContent,/Updated/);
  // The placement says which currencies; a base change is drawn at once and an unknown code is ignored.
- w.preset('L');w.currencies('EUR',['USD']);w.update(state({EUR:snapshot({base:'EUR',quotes:[{code:'USD',rate:1.16,previous:1.15}]})}));
+ w.preset('L');w.currencies('EUR',['USD']);w.update(state({EUR:snapshot({base:'EUR',quotes:[dated('USD',1.16,1.15)]})}));
  assert.match(w.text(),/1 EUR/);assert.equal(w.rows().length,1);assert.match(w.rows()[0].textContent,/US dollar/);
  w.currencies('XXX',['CNY']);assert.match(w.text(),/1 EUR/,'an invalid placement is ignored');
  // A quote the Host has not delivered yet shows a dash, not a made-up rate.
@@ -402,20 +409,20 @@ test('T128 the widget draws the base, the rows, the change and the data date and
 
 test('T128 the widget dims and says so when the Mac is disconnected or the rates are stale, and has copy for loading and unavailable',t=>{
  const w=makeWidget(t),foot=()=>w.element.find(n=>n.className==='fx-foot');
- w.update(state({USD:snapshot({status:'stale'})}));assert.equal(w.element.dataset.stale,'true');assert.match(foot().textContent,/^Stale · ECB · /);assert.equal(foot().dataset.warning,'true');assert.equal(w.rows().length,4,'the last rates stay readable');
- w.update(state({USD:snapshot()},false));assert.equal(w.element.dataset.stale,'true');assert.match(foot().textContent,/^Mac disconnected · ECB · /);assert.equal(foot().dataset.warning,'true');
- w.update(state({USD:snapshot()},true));assert.equal(w.element.dataset.stale,'false');assert.match(foot().textContent,/^ECB · /);
+ w.update(state({USD:snapshot({status:'stale'})}));assert.equal(w.element.dataset.stale,'true');assert.match(foot().textContent,/^Stale · Central banks · /);assert.equal(foot().dataset.warning,'true');assert.equal(w.rows().length,4,'the last rates stay readable');
+ w.update(state({USD:snapshot()},false));assert.equal(w.element.dataset.stale,'true');assert.match(foot().textContent,/^Mac disconnected · .*27/);assert.equal(foot().dataset.warning,'true');
+ w.update(state({USD:snapshot()},true));assert.equal(w.element.dataset.stale,'false');assert.match(foot().textContent,/^Central banks · /);
  w.update(state({}));assert.match(w.text(),/Loading rates/);assert.equal(w.rows().length,0);assert.equal(w.element.dataset.stale,'false');
- w.update(state({USD:snapshot({status:'loading',date:null,previousDate:null,quotes:[],updatedAt:null,checkedAt:null})}));assert.match(w.text(),/Loading rates/);
- w.update(state({USD:snapshot({status:'unavailable',date:null,previousDate:null,quotes:[],updatedAt:null,checkedAt:null})}));assert.match(w.text(),/Rates unavailable/);assert.doesNotMatch(w.text(),/6[.,]65/);
+ w.update(state({USD:snapshot({status:'loading',date:null,quotes:[],updatedAt:null,checkedAt:null})}));assert.match(w.text(),/Loading rates/);
+ w.update(state({USD:snapshot({status:'unavailable',date:null,quotes:[],updatedAt:null,checkedAt:null})}));assert.match(w.text(),/Rates unavailable/);assert.doesNotMatch(w.text(),/6[.,]65/);
  w.update(state({},false));assert.match(w.text(),/Mac disconnected/);assert.match(w.text(),/Reconnect/);
- w.preset('M');w.update(state({USD:snapshot({status:'unavailable',date:null,previousDate:null,quotes:[],updatedAt:null,checkedAt:null})}));assert.equal(foot().textContent,'');
+ w.preset('M');w.update(state({USD:snapshot({status:'unavailable',date:null,quotes:[],updatedAt:null,checkedAt:null})}));assert.equal(foot().textContent,'');
 });
 
 test('T128 the age moves on every minute, and destroy removes the timer and the listener',t=>{
  const w=makeWidget(t);w.update(state({USD:snapshot({updatedAt:NOW})}));const foot=()=>w.element.find(n=>n.className==='fx-foot').textContent;
- assert.match(foot(),/Updated now/);t.mock.timers.tick(5*60_000);assert.match(foot(),/Updated 5m ago/);
- assert.equal(w.handlers.size,1);w.destroy();assert.equal(w.handlers.size,0);t.mock.timers.tick(10*60_000);assert.match(foot(),/Updated 5m ago/,'no drawing after destroy');
+ assert.match(foot(),/ · now$/);t.mock.timers.tick(5*60_000);assert.match(foot(),/ · 5m ago$/);
+ assert.equal(w.handlers.size,1);w.destroy();assert.equal(w.handlers.size,0);t.mock.timers.tick(10*60_000);assert.match(foot(),/ · 5m ago$/,'no drawing after destroy');
 });
 
 test('T128 the Library preview uses fixed sample rates and needs no data, no timer and no network',t=>{
@@ -456,9 +463,9 @@ test('T128 the settings card sets the base and the quotes: add, remove, reorder,
  el('edit-layout').emit('click');await f.drain();widgetNode(f,'fx').emit('click');await f.drain();
  assert.equal(el('display-settings').hidden,false);assert.equal(el('fx-settings').hidden,false);assert.equal(el('display-form-field').hidden,true,'one form: no form choice');assert.equal(el('display-text-field').hidden,true);
  const rows=()=>el('fx-quotes').children.map(n=>n.dataset.code);
- assert.deepEqual(rows(),['CNY','HKD','JPY','EUR']);assert.equal(el('fx-base').value,'USD');assert.equal(el('fx-base').children.length,30);
+ assert.deepEqual(rows(),['CNY','HKD','JPY','EUR']);assert.equal(el('fx-base').value,'USD');assert.equal(el('fx-base').children.length,161);
  assert.ok(!el('fx-add').children.some(o=>o.value==='USD'||o.value==='CNY'),'the base and the shown ones are not offered again');assert.equal(el('fx-add').children[0].value,'');
- assert.match(readFileSync('apps/web/index.html','utf8'),/ECB reference rates, updated on working days\./);
+ assert.match(readFileSync('apps/web/index.html','utf8'),/Central bank reference rates, via Frankfurter\./);
  const button=(code,label)=>find(el('fx-quotes'),n=>n.getAttribute?.('aria-label')===`${label} ${code}`);
  // Reorder.
  button('EUR','Move up').emit('click');await f.drain();assert.deepEqual(rows(),['CNY','HKD','EUR','JPY']);assert.equal(button('CNY','Move up').disabled,true);assert.equal(button('JPY','Move down').disabled,true);

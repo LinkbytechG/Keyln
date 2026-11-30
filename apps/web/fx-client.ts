@@ -9,8 +9,9 @@ export function createFxClient(changed: (rows: FxRows) => void, transport: typeo
   let timer: ReturnType<typeof setTimeout> | undefined, controller: AbortController | undefined;
   let rows: FxRows = {};
   function cancel() { epoch++; clearTimeout(timer); timer = undefined; controller?.abort(); controller = undefined; }
-  // Rates are published once an hour. While some base or currency has nothing yet (a widget just saved, the Host still fetching) the page asks again soon.
-  const waiting = () => wants.some(({ base, quotes }) => { const row = rows[base]; return !row || row.status === "loading" || (row.status === "ready" && quotes.some(code => !row.quotes.some(quote => quote.code === code))); });
+  // Rates are published once an hour. While some base has nothing yet or the Host is still fetching (a widget just saved) the page asks again soon.
+  // A currency the service has no rate for is not waited on: the Host says "ready" and the widget shows a dash.
+  const waiting = () => wants.some(({ base }) => { const row = rows[base]; return !row || row.status === "loading"; });
   async function poll() {
     if (stopped || !online || !bases.length || document.hidden || controller) return;
     const ticket = epoch, wanted = [...bases], abort = new AbortController(); controller = abort;
@@ -27,7 +28,7 @@ export function createFxClient(changed: (rows: FxRows) => void, transport: typeo
     } catch {
       if (!stopped && ticket === epoch && online) {
         const next: FxRows = {};
-        for (const base of wanted) { const previous = rows[base]; next[base] = previous?.quotes.length ? { ...previous, status: "stale" } : { base, status: "unavailable", date: null, previousDate: null, quotes: [], updatedAt: null, checkedAt: null }; }
+        for (const base of wanted) { const previous = rows[base]; next[base] = previous?.quotes.length ? { ...previous, status: "stale" } : { base, status: "unavailable", date: null, quotes: [], updatedAt: null, checkedAt: null }; }
         rows = next; changed(rows);
       }
     } finally {

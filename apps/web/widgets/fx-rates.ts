@@ -4,7 +4,7 @@ import type { DeskState } from "./state.js";
 import type { SizeTier } from "../../../packages/contracts/sizing.js";
 import { FX_DEFAULT_BASE, FX_DEFAULT_QUOTES, fxName, isFxCode, type FxCode, type FxSnapshot } from "../../../packages/contracts/fx-rates.js";
 
-// T128 (ADR-112): the exchange-rate readout. Display only. The Host feeds it ECB reference rates (state.fxRates); the placement only says which currencies.
+// T128 (ADR-112), T129 (ADR-113): the exchange-rate readout. Display only. The Host feeds it central bank reference rates (state.fxRates); the placement only says which currencies.
 export const FX_ROWS = { M: 2, L: 6 } as const;
 // Four useful digits: 6.6544, 0.8613, 155.34, 1,402; a rate below 1 keeps four significant digits (0.006438).
 export function formatRate(rate: number): string {
@@ -12,7 +12,7 @@ export function formatRate(rate: number): string {
   return new Intl.NumberFormat(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(rate);
 }
 export type FxDirection = "up" | "down" | "flat" | "unknown";
-// The change against the previous working day: a direction and the percent with two decimals. A change that rounds to 0.00 is flat.
+// The change against that currency's previous publication: a direction and the percent with two decimals. A change that rounds to 0.00 is flat.
 export function changeOf(rate: number, previous: number | null): { direction: FxDirection; text: string } {
   if (previous === null || !(previous > 0)) return { direction: "unknown", text: "—" };
   const percent = Math.round((rate - previous) / previous * 10000) / 100;
@@ -29,8 +29,9 @@ export function fxAge(at: number, now: number, compact: boolean): string {
 const SAMPLE: Readonly<Record<string, [number, number]>> = { CNY: [6.6544, 6.6777], HKD: [7.8282, 7.8389], JPY: [155.34, 154.62], EUR: [0.8613, 0.8601] };
 function sample(base: FxCode, quotes: readonly FxCode[]): FxSnapshot {
   const now = Date.now();
-  return { base, status: "ready", date: new Date(now).toISOString().slice(0, 10), previousDate: null, updatedAt: now, checkedAt: now,
-    quotes: quotes.map(code => ({ code, rate: SAMPLE[code]?.[0] ?? 1.2345, previous: SAMPLE[code]?.[1] ?? 1.2301 })) };
+  const date = new Date(now).toISOString().slice(0, 10), previousDate = new Date(now - 86_400_000).toISOString().slice(0, 10);
+  return { base, status: "ready", date, updatedAt: now, checkedAt: now,
+    quotes: quotes.map(code => ({ code, rate: SAMPLE[code]?.[0] ?? 1.2345, previous: SAMPLE[code]?.[1] ?? 1.2301, date, previousDate })) };
 }
 export const fxRatesWidget: WidgetType = {
   type: "fx-rates", forms: ["rates"], interactive: false, minSize: { w: 240, h: 120 }, maxSize: { w: 240, h: 240 },
@@ -49,7 +50,9 @@ export const fxRatesWidget: WidgetType = {
       const label = make("span", { className: "fx-label" }, make("span", { className: "fx-code", text: code }));
       if (names) label.append(make("span", { className: "fx-currency", text: fxName(code) }));
       const change = found ? changeOf(found.rate, found.previous) : { direction: "unknown" as const, text: "—" };
-      return make("div", { className: "fx-row", attrs: { "data-code": code, title: `${fxName(code)} per ${fxName(base)}` } }, label,
+      // The tooltip says which publication the row shows; each currency has its own date.
+      const title = `${fxName(code)} per ${fxName(base)}` + (found ? ` · ${dataDate(found.date)}${found.previousDate ? ` (change since ${dataDate(found.previousDate)})` : ""}` : " · no rate");
+      return make("div", { className: "fx-row", attrs: { "data-code": code, title } }, label,
         make("span", { className: "fx-rate", text: found ? formatRate(found.rate) : "—" }),
         make("span", { className: "fx-change", text: change.text, attrs: { "data-dir": change.direction } }));
     }
@@ -68,15 +71,15 @@ export const fxRatesWidget: WidgetType = {
       if (measured && snapshot) {
         // A line with a name under the code fits only when the widget shows a few rows.
         rows.replaceChildren(...shown.map(code => row(code, snapshot, !compact && shown.length <= 3)));
-        const date = dataDate(snapshot.date!), age = snapshot.updatedAt ? fxAge(snapshot.updatedAt, now, compact) : "";
+        const date = dataDate(snapshot.date!), age = snapshot.updatedAt ? fxAge(snapshot.updatedAt, now, true) : ""; // Short at every size: "Central banks · 30 Nov" plus a long "Updated …" did not fit L in a CJK locale (the tooltip has the full time).
         foot.dataset.warning = String(old);
-        foot.textContent = preview ? "Sample data" : !online ? `Mac disconnected · ECB · ${date}` : status === "stale" ? `Stale · ECB · ${date}` : `ECB · ${date}${age ? ` · ${age}` : ""}`;
-        foot.title = snapshot.updatedAt ? `ECB reference rates for ${date}. Fetched ${new Date(snapshot.updatedAt).toLocaleString()}.` : "";
+        foot.textContent = preview ? "Sample data" : !online ? `Mac disconnected · ${date}` : status === "stale" ? `Stale · Central banks · ${date}` : `Central banks · ${date}${age ? ` · ${age}` : ""}`;
+        foot.title = snapshot.updatedAt ? `Central bank reference rates, newest from ${date}. Fetched ${new Date(snapshot.updatedAt).toLocaleString()}.` : "";
       } else {
         rows.replaceChildren(); foot.dataset.warning = "false"; foot.title = "";
         const copy = !online ? ["Mac disconnected", "Reconnect to see rates."] : status === "unavailable" ? ["Rates unavailable", "Your Mac could not reach the rate service."] : ["Loading rates…", "Your Mac is fetching them."];
         message.replaceChildren(make("p", { className: "fx-state-title", text: copy[0] }), make("p", { className: "fx-state-detail", text: copy[1] }));
-        foot.textContent = compact ? "" : "ECB reference rates";
+        foot.textContent = compact ? "" : "Central bank reference rates";
       }
     }
     function schedule() {

@@ -975,6 +975,14 @@ label,legend,.field-note,.form-message,.muted{font-size:12px}
 .select-check{flex:none;width:16px;visibility:hidden;color:var(--accent)}
 .select-option[aria-selected=true] .select-check{visibility:visible}
 .select-heading{padding:6px 10px 2px;font-size:12px;color:var(--muted)}
+/* T129: a menu with a search field above a scrolling list (the currency pickers) */
+.select-menu[data-search=true]{display:flex;flex-direction:column;overflow:hidden;padding:0}
+.select-search{flex:none;width:auto;min-height:40px;margin:6px 6px 2px;padding:8px 10px;font-size:14px}
+.select-list{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px;outline:0;scrollbar-width:thin}
+.select-menu[data-search=true] .select-option{min-height:44px}
+.select-menu[data-search=true] .select-text{min-width:0;flex:1 1 auto}
+.select-detail{flex:none;margin-left:auto;padding-left:8px;font-size:12px;color:var(--muted);white-space:nowrap}
+.select-empty{padding:14px 10px;font-size:13px;color:var(--muted)}
 /* ---------- T42: the Theme window (gear > Theme) ---------- */
 .theme-open{margin-top:8px;width:100%}
 .theme-dialog{width:min(1000px,calc(100vw - 32px));max-width:none;height:min(780px,calc(100dvh - 32px));margin:auto;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--surface);color:var(--text);box-shadow:0 20px 80px #0008}

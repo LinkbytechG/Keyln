@@ -28,7 +28,7 @@ const WIDGET_TYPES: readonly LibraryType[] = [
   { key: "refresh", name: "Refresh", note: "Reload this page", symbol: "refresh", keywords: "", forms: [{ form: "button", name: "Button" }] },
   { key: "codex-usage", name: "Codex", note: "Subscription remaining quota", symbol: "keyboard", keywords: "", forms: [{ form: "quota", name: "Subscription" }] },
   { key: "claude-usage", name: "Claude Code", note: "Subscription remaining quota", symbol: "keyboard", keywords: "", forms: [{ form: "quota", name: "Subscription" }] },
-  { key: "fx-rates", name: "Exchange rates", note: "ECB reference rates", symbol: "globe", keywords: "", forms: [{ form: "rates", name: "Rates" }] },
+  { key: "fx-rates", name: "Exchange rates", note: "Central bank reference rates", symbol: "globe", keywords: "", forms: [{ form: "rates", name: "Rates" }] },
 ];
 // The definition owns both the preset dimensions and the choices offered by Edit.
 export function tiersFor(kind: string, form?: string): readonly SizeTier[] {

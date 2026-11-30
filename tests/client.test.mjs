@@ -292,7 +292,9 @@ test('T26 grid keeps full user labels and accessible names in Use and Edit for b
 test('T26 console HTML and scripts use English UI; management and measurement pages are separate',()=>{
  const root=new URL('../apps/web/',import.meta.url),files=['index.html',...readdirSync(root).filter(name=>name.endsWith('.ts')&&!['admin.ts','check.ts'].includes(name))];
  // T32: icon-keywords.ts holds the Chinese side of the Chinese-English keyword table. Outside that table and its comments it is English like the rest.
- for(const name of files.filter(name=>name!=='icon-keywords.ts'))assert.doesNotMatch(readFileSync(new URL(name,root),'utf8'),/\p{Script=Han}/u,name);
+ // T129: fx-names-zh.ts holds the Chinese currency names for the currency search; it is the only other page module with Chinese text.
+ for(const name of files.filter(name=>name!=='icon-keywords.ts'&&name!=='fx-names-zh.ts'))assert.doesNotMatch(readFileSync(new URL(name,root),'utf8'),/\p{Script=Han}/u,name);
+ assert.match(readFileSync(new URL('fx-names-zh.ts',root),'utf8'),/\p{Script=Han}/u);
  const keywords=readFileSync(new URL('icon-keywords.ts',root),'utf8');assert.match(keywords,/\p{Script=Han}/u);
  assert.doesNotMatch(keywords.replace(/^\/\/.*$/gm,'').replace(/const TABLE = `[^`]*`;/,''),/\p{Script=Han}/u,'icon-keywords.ts: Chinese only inside the table');
  const html=readFileSync(new URL('index.html',root),'utf8');assert.doesNotMatch(html,/empty-slot-add/);assert.match(html,/<section id="editor" class="settings-card" hidden aria-labelledby="editor-title">/);assert.doesNotMatch(html,/Review other draft changes|id="add-dialog"|id="edit-bar"|<dialog id="editor"/);

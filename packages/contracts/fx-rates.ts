@@ -1,16 +1,61 @@
-// T128 (ADR-112): the exchange-rate widget. The per-widget choice (a base and 1-6 quote currencies) is saved in the layout; the rates themselves are
-// runtime data fed by the Host and never stored in a layout (like subscription quota).
+// T128 (ADR-112), T129 (ADR-113): the exchange-rate widget. The per-widget choice (a base and 1-6 quote currencies) is saved in the layout; the rates themselves are
+// runtime data fed by the Host and never stored in a layout (like subscription quota). The currency list is the 161 national currencies the rate service
+// offers on 2026-11-30, baked in: it is never fetched at runtime and holds no crypto.
 export const FX_CURRENCIES = [
-  { code: "AUD", name: "Australian dollar" }, { code: "BRL", name: "Brazilian real" }, { code: "CAD", name: "Canadian dollar" },
-  { code: "CHF", name: "Swiss franc" }, { code: "CNY", name: "Chinese yuan" }, { code: "CZK", name: "Czech koruna" },
-  { code: "DKK", name: "Danish krone" }, { code: "EUR", name: "Euro" }, { code: "GBP", name: "British pound" },
-  { code: "HKD", name: "Hong Kong dollar" }, { code: "HUF", name: "Hungarian forint" }, { code: "IDR", name: "Indonesian rupiah" },
-  { code: "ILS", name: "Israeli shekel" }, { code: "INR", name: "Indian rupee" }, { code: "ISK", name: "Icelandic króna" },
-  { code: "JPY", name: "Japanese yen" }, { code: "KRW", name: "South Korean won" }, { code: "MXN", name: "Mexican peso" },
-  { code: "MYR", name: "Malaysian ringgit" }, { code: "NOK", name: "Norwegian krone" }, { code: "NZD", name: "New Zealand dollar" },
-  { code: "PHP", name: "Philippine peso" }, { code: "PLN", name: "Polish zloty" }, { code: "RON", name: "Romanian leu" },
-  { code: "SEK", name: "Swedish krona" }, { code: "SGD", name: "Singapore dollar" }, { code: "THB", name: "Thai baht" },
-  { code: "TRY", name: "Turkish lira" }, { code: "USD", name: "US dollar" }, { code: "ZAR", name: "South African rand" },
+  { code: "AED", name: "United Arab Emirates dirham" }, { code: "AFN", name: "Afghan afghani" }, { code: "ALL", name: "Albanian lek" },
+  { code: "AMD", name: "Armenian dram" }, { code: "ANG", name: "Netherlands Antillean guilder" }, { code: "AOA", name: "Angolan kwanza" },
+  { code: "ARS", name: "Argentine peso" }, { code: "AUD", name: "Australian dollar" }, { code: "AWG", name: "Aruban florin" },
+  { code: "AZN", name: "Azerbaijani manat" }, { code: "BAM", name: "Bosnia and Herzegovina convertible mark" }, { code: "BBD", name: "Barbadian dollar" },
+  { code: "BDT", name: "Bangladeshi taka" }, { code: "BHD", name: "Bahraini dinar" }, { code: "BIF", name: "Burundian franc" },
+  { code: "BMD", name: "Bermudian dollar" }, { code: "BND", name: "Brunei dollar" }, { code: "BOB", name: "Bolivian boliviano" },
+  { code: "BRL", name: "Brazilian real" }, { code: "BSD", name: "Bahamian dollar" }, { code: "BTN", name: "Bhutanese ngultrum" },
+  { code: "BWP", name: "Botswana pula" }, { code: "BYN", name: "Belarusian ruble" }, { code: "BZD", name: "Belize dollar" },
+  { code: "CAD", name: "Canadian dollar" }, { code: "CDF", name: "Congolese franc" }, { code: "CHF", name: "Swiss franc" },
+  { code: "CLP", name: "Chilean peso" }, { code: "CMD", name: "COMESA dollar" }, { code: "CNH", name: "Chinese yuan (offshore)" },
+  { code: "CNY", name: "Chinese yuan" }, { code: "COP", name: "Colombian peso" }, { code: "CRC", name: "Costa Rican colón" },
+  { code: "CUP", name: "Cuban peso" }, { code: "CVE", name: "Cape Verdean escudo" }, { code: "CZK", name: "Czech koruna" },
+  { code: "DJF", name: "Djiboutian franc" }, { code: "DKK", name: "Danish krone" }, { code: "DOP", name: "Dominican peso" },
+  { code: "DZD", name: "Algerian dinar" }, { code: "EGP", name: "Egyptian pound" }, { code: "ERN", name: "Eritrean nakfa" },
+  { code: "ETB", name: "Ethiopian birr" }, { code: "EUR", name: "Euro" }, { code: "FJD", name: "Fijian dollar" },
+  { code: "FKP", name: "Falkland Islands pound" }, { code: "GBP", name: "British pound" }, { code: "GEL", name: "Georgian lari" },
+  { code: "GGP", name: "Guernsey pound" }, { code: "GHS", name: "Ghanaian cedi" }, { code: "GIP", name: "Gibraltar pound" },
+  { code: "GMD", name: "Gambian dalasi" }, { code: "GNF", name: "Guinean franc" }, { code: "GTQ", name: "Guatemalan quetzal" },
+  { code: "GYD", name: "Guyanese dollar" }, { code: "HKD", name: "Hong Kong dollar" }, { code: "HNL", name: "Honduran lempira" },
+  { code: "HTG", name: "Haitian gourde" }, { code: "HUF", name: "Hungarian forint" }, { code: "IDR", name: "Indonesian rupiah" },
+  { code: "ILS", name: "Israeli shekel" }, { code: "IMP", name: "Isle of Man pound" }, { code: "INR", name: "Indian rupee" },
+  { code: "IQD", name: "Iraqi dinar" }, { code: "IRR", name: "Iranian rial" }, { code: "ISK", name: "Icelandic króna" },
+  { code: "JEP", name: "Jersey pound" }, { code: "JMD", name: "Jamaican dollar" }, { code: "JOD", name: "Jordanian dinar" },
+  { code: "JPY", name: "Japanese yen" }, { code: "KES", name: "Kenyan shilling" }, { code: "KGS", name: "Kyrgyzstani som" },
+  { code: "KHR", name: "Cambodian riel" }, { code: "KMF", name: "Comorian franc" }, { code: "KPW", name: "North Korean won" },
+  { code: "KRW", name: "South Korean won" }, { code: "KWD", name: "Kuwaiti dinar" }, { code: "KYD", name: "Cayman Islands dollar" },
+  { code: "KZT", name: "Kazakhstani tenge" }, { code: "LAK", name: "Lao kip" }, { code: "LBP", name: "Lebanese pound" },
+  { code: "LKR", name: "Sri Lankan rupee" }, { code: "LRD", name: "Liberian dollar" }, { code: "LSL", name: "Lesotho loti" },
+  { code: "LYD", name: "Libyan dinar" }, { code: "MAD", name: "Moroccan dirham" }, { code: "MDL", name: "Moldovan leu" },
+  { code: "MGA", name: "Malagasy ariary" }, { code: "MKD", name: "Macedonian denar" }, { code: "MMK", name: "Myanmar kyat" },
+  { code: "MNT", name: "Mongolian tögrög" }, { code: "MOP", name: "Macanese pataca" }, { code: "MRU", name: "Mauritanian ouguiya" },
+  { code: "MUR", name: "Mauritian rupee" }, { code: "MVR", name: "Maldivian rufiyaa" }, { code: "MWK", name: "Malawian kwacha" },
+  { code: "MXN", name: "Mexican peso" }, { code: "MYR", name: "Malaysian ringgit" }, { code: "MZN", name: "Mozambican metical" },
+  { code: "NAD", name: "Namibian dollar" }, { code: "NGN", name: "Nigerian naira" }, { code: "NIO", name: "Nicaraguan córdoba" },
+  { code: "NOK", name: "Norwegian krone" }, { code: "NPR", name: "Nepalese rupee" }, { code: "NZD", name: "New Zealand dollar" },
+  { code: "OMR", name: "Omani rial" }, { code: "PAB", name: "Panamanian balboa" }, { code: "PEN", name: "Peruvian sol" },
+  { code: "PGK", name: "Papua New Guinean kina" }, { code: "PHP", name: "Philippine peso" }, { code: "PKR", name: "Pakistani rupee" },
+  { code: "PLN", name: "Polish zloty" }, { code: "PYG", name: "Paraguayan guaraní" }, { code: "QAR", name: "Qatari riyal" },
+  { code: "RON", name: "Romanian leu" }, { code: "RSD", name: "Serbian dinar" }, { code: "RUB", name: "Russian ruble" },
+  { code: "RWF", name: "Rwandan franc" }, { code: "SAR", name: "Saudi riyal" }, { code: "SBD", name: "Solomon Islands dollar" },
+  { code: "SCR", name: "Seychellois rupee" }, { code: "SDG", name: "Sudanese pound" }, { code: "SEK", name: "Swedish krona" },
+  { code: "SGD", name: "Singapore dollar" }, { code: "SHP", name: "Saint Helena pound" }, { code: "SLE", name: "Sierra Leonean leone" },
+  { code: "SOS", name: "Somali shilling" }, { code: "SRD", name: "Surinamese dollar" }, { code: "SSP", name: "South Sudanese pound" },
+  { code: "STN", name: "São Tomé and Príncipe dobra" }, { code: "SVC", name: "Salvadoran colón" }, { code: "SYP", name: "Syrian pound" },
+  { code: "SZL", name: "Swazi lilangeni" }, { code: "THB", name: "Thai baht" }, { code: "TJS", name: "Tajikistani somoni" },
+  { code: "TMT", name: "Turkmenistani manat" }, { code: "TND", name: "Tunisian dinar" }, { code: "TOP", name: "Tongan pa'anga" },
+  { code: "TRY", name: "Turkish lira" }, { code: "TTD", name: "Trinidad and Tobago dollar" }, { code: "TWD", name: "New Taiwan dollar" },
+  { code: "TZS", name: "Tanzanian shilling" }, { code: "UAH", name: "Ukrainian hryvnia" }, { code: "UGX", name: "Ugandan shilling" },
+  { code: "USD", name: "US dollar" }, { code: "UYU", name: "Uruguayan peso" }, { code: "UZS", name: "Uzbekistani som" },
+  { code: "VES", name: "Venezuelan bolívar" }, { code: "VND", name: "Vietnamese dong" }, { code: "VUV", name: "Vanuatu vatu" },
+  { code: "WST", name: "Samoan tala" }, { code: "XAF", name: "Central African CFA franc" }, { code: "XCD", name: "East Caribbean dollar" },
+  { code: "XCG", name: "Caribbean guilder" }, { code: "XDR", name: "Special Drawing Rights" }, { code: "XOF", name: "West African CFA franc" },
+  { code: "XPF", name: "CFP franc" }, { code: "YER", name: "Yemeni rial" }, { code: "ZAR", name: "South African rand" },
+  { code: "ZMW", name: "Zambian kwacha" }, { code: "ZWG", name: "Zimbabwe Gold" },
 ] as const;
 export type FxCode = typeof FX_CURRENCIES[number]["code"];
 export const FX_CODES: readonly FxCode[] = FX_CURRENCIES.map(currency => currency.code);
@@ -34,10 +79,11 @@ export function parseFxSettings(base: unknown, quotes: unknown): { base: FxCode;
 export interface FxWant { base: FxCode; quotes: FxCode[] }
 
 export type FxStatus = "loading" | "ready" | "stale" | "unavailable";
-export interface FxQuoteRate { code: FxCode; rate: number; previous: number | null }
-/** One base as the page receives it: only what the widgets draw. `date` is the ECB data date; `previousDate` the working day before it. */
+/** One quote with its own dates: the rates come from several central banks, so each currency has its own latest publication and the one before it. */
+export interface FxQuoteRate { code: FxCode; rate: number; previous: number | null; date: string; previousDate: string | null }
+/** One base as the page receives it: only what the widgets draw. `date` is the newest quote date; each quote carries its own. */
 export interface FxSnapshot {
-  base: FxCode; status: FxStatus; date: string | null; previousDate: string | null; quotes: FxQuoteRate[];
+  base: FxCode; status: FxStatus; date: string | null; quotes: FxQuoteRate[];
   updatedAt: number | null; checkedAt: number | null;
 }
 const object = (value: unknown): Record<string, unknown> => {
@@ -63,18 +109,21 @@ export function parseFxSnapshot(value: unknown): FxSnapshot {
   if (!isFxCode(s.base)) throw new Error("Invalid base currency.");
   if (!["loading", "ready", "stale", "unavailable"].includes(s.status as string)) throw new Error("Invalid exchange-rate status.");
   if (s.date !== null && !isFxDate(s.date)) throw new Error("Invalid rate date.");
-  if (s.previousDate !== null && !isFxDate(s.previousDate)) throw new Error("Invalid previous rate date.");
   if (!Array.isArray(s.quotes) || s.quotes.length > FX_CODES.length - 1) throw new Error("Invalid exchange-rate list.");
   const seen = new Set<string>();
   const quotes = s.quotes.map((raw): FxQuoteRate => {
     const q = object(raw);
     if (!isFxCode(q.code) || q.code === s.base || seen.has(q.code)) throw new Error("Invalid quote currency.");
     seen.add(q.code);
-    return { code: q.code, rate: positive(q.rate), previous: q.previous === null ? null : positive(q.previous) };
+    if (!isFxDate(q.date)) throw new Error("Invalid rate date.");
+    if (q.previousDate !== null && (!isFxDate(q.previousDate) || q.previousDate >= q.date)) throw new Error("Invalid previous rate date.");
+    if ((q.previous === null) !== (q.previousDate === null)) throw new Error("Invalid previous rate.");
+    return { code: q.code, rate: positive(q.rate), previous: q.previous === null ? null : positive(q.previous), date: q.date, previousDate: q.previousDate as string | null };
   });
   const updatedAt = stamp(s.updatedAt), checkedAt = stamp(s.checkedAt);
   if (quotes.length && (s.date === null || updatedAt === null)) throw new Error("Missing rate date.");
-  return { base: s.base, status: s.status as FxStatus, date: s.date as string | null, previousDate: s.previousDate as string | null, quotes, updatedAt, checkedAt };
+  if (quotes.length && quotes.reduce((newest, q) => q.date > newest ? q.date : newest, "") !== s.date) throw new Error("Rate date does not match the quotes.");
+  return { base: s.base, status: s.status as FxStatus, date: s.date as string | null, quotes, updatedAt, checkedAt };
 }
 export function parseFxReply(value: unknown): FxSnapshot[] {
   const rows = object(value).rates;

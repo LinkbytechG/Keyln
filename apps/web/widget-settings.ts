@@ -1,5 +1,6 @@
 import { PAGES_SIZE_BOUNDS, DEFAULT_PAGES_SIZE, MAX_PAGES_COLUMNS, NARROW_MAX_WIDTH, pagesWidthPercent, DISPLAY_FORMS, isPages, locate, type Config, type DisplayWidget, type PagesWidget, type PagesSize, type Widget } from "../../packages/contracts/index.js";
 import { FX_CURRENCIES, FX_MAX_QUOTES, fxName, type FxCode } from "../../packages/contracts/fx-rates.js";
+import { fxPickerSearch } from "./fx-search.js";
 import { enhanceSelect } from "./select-menu.js";
 import { renamePage, resizeWidget, rebuildPagesColumns } from "./page-layout.js";
 import { flowLayout } from "./page-view.js";
@@ -138,7 +139,8 @@ export function createWidgetSettings(options: Options) {
     options.apply(next, widget.id);
   }
   const fxBase = el<HTMLSelectElement>("fx-base"), fxAdd = el<HTMLSelectElement>("fx-add");
-  enhanceSelect(fxBase); enhanceSelect(fxAdd);
+  // T129 (ADR-113): both pickers have a search field (code, English name, Chinese names).
+  enhanceSelect(fxBase, fxPickerSearch); enhanceSelect(fxAdd, fxPickerSearch);
   fxBase.addEventListener("change", () => {
     const code = fxBase.value as FxCode;
     setFx((base, quotes) => code === base ? { base, quotes } : quotes.includes(code) ? { base: code, quotes: quotes.map(item => item === code ? base : item) } : { base: code, quotes });

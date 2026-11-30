@@ -414,7 +414,8 @@ function render() {
   for (const widget of view.widgets) for (const candidate of isPages(widget) ? widget.pages.flatMap(page => page.widgets) : [widget])
     if (isSubscriptionKind(candidate.kind)) subscriptionProviders.push(subscriptionProvider(candidate.kind));
   subscriptionClient.sync(paired ? subscriptionProviders : [], connected && eventsReady && paired);
-  fxClient.sync(paired ? fxWantsOf(view.widgets) : [], connected && eventsReady && paired);
+  // T129: the saved layout, not the draft. The Host fetches only for saved layouts, so a Save (not the edit before it) is when the page must ask again at once.
+  fxClient.sync(paired ? fxWantsOf(config.widgets) : [], connected && eventsReady && paired);
   // A Pages widget shows its chosen page; a choice that is gone (a deleted page, a reload) falls back to the first page.
   for (const widget of view.widgets) if (isPages(widget)) pageOf.set(widget.id, shownPageId(widget));
   for (const id of [...pageOf.keys()]) if (!view.widgets.some(widget => widget.id === id)) pageOf.delete(id);

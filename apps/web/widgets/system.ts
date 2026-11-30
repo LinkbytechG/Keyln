@@ -1,6 +1,7 @@
 import { connectionWidget } from "./connection.js";
 import { clockWidget, textWidget } from "./display.js";
 import { codexUsageWidget, claudeUsageWidget } from "./subscription.js";
+import { fxRatesWidget } from "./fx-rates.js";
 import { modeSwitchWidget } from "./mode-switch.js";
 import { refreshWidget } from "./refresh.js";
 import type { Registry, WidgetInstance } from "./registry.js";
@@ -11,7 +12,7 @@ import { SYSTEM_FORMS, SYSTEM_PARTS, type SystemPart } from "../../../packages/c
 // T44/T62: the widget types. The three system components (connection, Use | Edit switch, settings) belong to the theme (ADR-064): every form a theme can ask for
 // is made once, kept hidden in #system-layer, and zones.ts shows the one the theme's zones name. Display widgets (including subscription quotas) are
 // ordinary widgets: console.ts makes one instance per widget on the canvas, standalone, so no element id appears twice.
-export const widgetTypes = [connectionWidget, refreshWidget, modeSwitchWidget, settingsWidget, clockWidget, textWidget, codexUsageWidget, claudeUsageWidget];
+export const widgetTypes = [connectionWidget, refreshWidget, modeSwitchWidget, settingsWidget, clockWidget, textWidget, codexUsageWidget, claudeUsageWidget, fxRatesWidget];
 export function registerSystemWidgets(registry: Registry) { for (const widget of widgetTypes) registry.register(widget); }
 
 // Creates the system forms and puts them in `host` (hidden until the zones place one). update() hands one snapshot to all of them.

@@ -18,7 +18,7 @@ test('T70 retained Library categories, named action tabs, legal null presets, Un
  assert.ok(f.el('shelf-import'));type(f,'other');assert.deepEqual(f.el('shelf-previews').children[0].children.map(n=>n.textContent),['Shortcut','Shell script','Mac shortcut','Workflow']);
  for(let i=0;i<4;i++){tab(f,i);cards(f)[0].emit('click');await f.drain();assert.equal(f.el('action-type').value,['keyboard.shortcut','shell.run','shortcuts.run','workflow.run'][i]);assert.equal(f.count('execute'),0);const draft=await save(f);assert.equal(C.allComponents(draft).at(-1).action,null);}
  type(f,'pages');assert.equal(cards(f)[0].children.at(-1).textContent,'Key pages');
- type(f,'widget');assert.deepEqual(f.el('shelf-previews').children[0].children.map(n=>n.textContent),['Clock','Text','Refresh','Codex','Claude Code']);
+ type(f,'widget');assert.deepEqual(f.el('shelf-previews').children[0].children.map(n=>n.textContent),['Clock','Text','Refresh','Codex','Claude Code','Exchange rates']);
  cards(f)[0].emit('click');await f.drain();f.el('edit-undo').emit('click');await f.drain();assert.equal(f.el('save-message').dataset.dirty,'false');
 });
 test('T70 application target generates one complete app.open key and preserves revision/409 draft',async t=>{

@@ -22,11 +22,13 @@ import { AppUsage } from "./app-usage.js";
 import { RunningApps } from "./running-apps.js";
 import { DeviceAssignments } from "./device-assignments.js";
 import { collectSubscription, SubscriptionUsage } from "./subscriptions.js";
+import { FxRates } from "./fx-rates.js";
 
 let unlock: (() => void) | undefined;
 let appUsage: AppUsage | undefined;
 let runningApps: RunningApps | undefined;
 let subscriptionUsage: SubscriptionUsage | undefined;
+let fxRates: FxRates | undefined;
 try {
   if (process.platform !== "darwin") throw new Error("Keyln Host requires macOS; open its web client on Surface.");
   if (process.getuid?.() === 0) throw new Error("Run Keyln as the signed-in Mac user, without sudo.");
@@ -56,12 +58,14 @@ try {
   // T115 (ADR-099): observed only while some layout shows the Mac Dock (createHost starts and stops it as that changes).
   runningApps = new RunningApps({ log: message => console.error(message) });
   subscriptionUsage = new SubscriptionUsage((provider, signal) => collectSubscription(provider, dir, signal));
+  // T128 (ADR-112): exchange rates; the Host contacts api.frankfurter.dev only while a layout holds an FX widget.
+  fxRates = new FxRates({ wanted: () => store.fxWants() }); fxRates.start();
   // T127 (ADR-111): AI permission approvals. The socket is optional: if it cannot be opened, Keyln runs without approvals and says why.
   const approvals = new Approvals();
   let closeApprovals: (() => Promise<void>) | undefined;
   try { closeApprovals = await approvalSocket(dir, approvals); } catch (error) { console.error(`AI approvals are off: ${(error as Error).message}`); }
   const server = createHost({ approvals: closeApprovals ? approvals : undefined, approvalHooks: closeApprovals ? new ApprovalHooks(approvalPath(dir)) : undefined, origin, store, auth, admin, scripts, shortcuts, scheduler, apps, appRecent: () => appUsage!.snapshot(), windows: applicationWindows, appIcon: nativeAppIcon, appIcons: nativeAppIcons,
-    iconSearch: new IconifyClient(), iconLibrary, assignments, subscriptions: subscriptionUsage, runningApps,
+    iconSearch: new IconifyClient(), iconLibrary, assignments, subscriptions: subscriptionUsage, fx: fxRates, runningApps,
     tls: { key: readFileSync(join(dir, "tls/server.key")), cert: readFileSync(join(dir, "tls/server.pem")) },
     onPair: (id, name) => console.log(`\nPairing request ${id} from ${JSON.stringify(name)}. Compare this ID on Surface, then type: approve ${id}`),
   });
@@ -92,7 +96,7 @@ try {
   async function shutdown() {
     if (stopping) return; stopping = true;
     clearInterval(refreshShortcuts);scheduler.stop(); terminal.close(); server.stopEvents(); server.closeAllConnections();
-    await Promise.all([appUsage!.stop(),runningApps!.stop(),subscriptionUsage!.stop(),closeManagement(),closeApprovals?.(),scheduler.settled(), new Promise<void>(resolve => server.close(() => resolve()))]);
+    await Promise.all([appUsage!.stop(),runningApps!.stop(),subscriptionUsage!.stop(),fxRates!.stop(),closeManagement(),closeApprovals?.(),scheduler.settled(), new Promise<void>(resolve => server.close(() => resolve()))]);
     process.exit(0);
   }
   process.once("SIGINT", shutdown); process.once("SIGTERM", shutdown);
@@ -101,5 +105,6 @@ try {
   await appUsage?.stop();
   await runningApps?.stop();
   await subscriptionUsage?.stop();
+  await fxRates?.stop();
   process.exitCode = 1; unlock?.(); unlock = undefined;
 }

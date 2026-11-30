@@ -1,4 +1,6 @@
 import { PAGES_SIZE_BOUNDS, DEFAULT_PAGES_SIZE, MAX_PAGES_COLUMNS, NARROW_MAX_WIDTH, pagesWidthPercent, DISPLAY_FORMS, isPages, locate, type Config, type DisplayWidget, type PagesWidget, type PagesSize, type Widget } from "../../packages/contracts/index.js";
+import { FX_CURRENCIES, FX_MAX_QUOTES, fxName, type FxCode } from "../../packages/contracts/fx-rates.js";
+import { enhanceSelect } from "./select-menu.js";
 import { renamePage, resizeWidget, rebuildPagesColumns } from "./page-layout.js";
 import { flowLayout } from "./page-view.js";
 import { LIBRARY_TYPES, tierAfterFormChange } from "./library.js";
@@ -125,6 +127,53 @@ export function createWidgetSettings(options: Options) {
     target.text = el<HTMLInputElement>("display-text").value;
     options.apply(next, widget.id, "text");
   });
+  // T128 (ADR-112): the exchange-rate widget's currencies. Choosing a base that is already shown swaps it with the old base, so the list stays valid and keeps its length.
+  const fx = (): DisplayWidget | undefined => { const widget = display(); return widget?.kind === "fx-rates" && widget.base && widget.quotes ? widget : undefined; };
+  function setFx(change: (base: FxCode, quotes: FxCode[]) => { base: FxCode; quotes: FxCode[] }) {
+    const widget = fx(), config = options.view(); if (!widget || !config || !options.editable()) return;
+    const result = change(widget.base!, [...widget.quotes!]);
+    if (!result.quotes.length || result.quotes.length > FX_MAX_QUOTES || result.quotes.includes(result.base) || new Set(result.quotes).size !== result.quotes.length) return;
+    const next = copy(config), target = locate(next, widget.id)!.widget as DisplayWidget;
+    target.base = result.base; target.quotes = result.quotes;
+    options.apply(next, widget.id);
+  }
+  const fxBase = el<HTMLSelectElement>("fx-base"), fxAdd = el<HTMLSelectElement>("fx-add");
+  enhanceSelect(fxBase); enhanceSelect(fxAdd);
+  fxBase.addEventListener("change", () => {
+    const code = fxBase.value as FxCode;
+    setFx((base, quotes) => code === base ? { base, quotes } : quotes.includes(code) ? { base: code, quotes: quotes.map(item => item === code ? base : item) } : { base: code, quotes });
+  });
+  fxAdd.addEventListener("change", () => {
+    const code = fxAdd.value as FxCode; fxAdd.value = "";
+    if (code) setFx((base, quotes) => quotes.length >= FX_MAX_QUOTES || quotes.includes(code) || code === base ? { base, quotes } : { base, quotes: [...quotes, code] });
+  });
+  const opt = (text: string, value: string) => { const node = document.createElement("option"); node.value = value; node.textContent = text; return node; };
+  let fxKey = "";
+  function fxRows(widget: DisplayWidget, saving: boolean) {
+    const base = widget.base!, quotes = widget.quotes!, key = JSON.stringify([widget.id, base, quotes, saving]);
+    if (key === fxKey) return; fxKey = key;
+    const text = (code: string) => `${code} · ${fxName(code)}`;
+    fxBase.replaceChildren(...FX_CURRENCIES.map(currency => opt(text(currency.code), currency.code)));
+    fxBase.value = base; fxBase.disabled = saving;
+    fxAdd.replaceChildren(opt(quotes.length >= FX_MAX_QUOTES ? "Six currencies shown" : "Add a currency…", ""), ...FX_CURRENCIES.filter(currency => currency.code !== base && !quotes.includes(currency.code)).map(currency => opt(text(currency.code), currency.code)));
+    fxAdd.value = ""; fxAdd.disabled = saving || quotes.length >= FX_MAX_QUOTES;
+    el("fx-quotes").replaceChildren(...quotes.map((code, index) => {
+      const row = document.createElement("li"), name = document.createElement("span");
+      row.className = "fx-quote-row"; row.dataset.code = code; name.className = "fx-quote-name"; name.textContent = text(code);
+      const button = (caption: string, label: string, run: () => void, disabled: boolean) => {
+        const node = document.createElement("button");
+        node.type = "button"; node.className = "pages-row-button"; node.textContent = caption; node.setAttribute("aria-label", `${label} ${code}`);
+        node.disabled = disabled || saving; node.addEventListener("click", () => { if (!node.disabled) run(); });
+        return node;
+      };
+      row.append(name,
+        button("↑", "Move up", () => setFx((b, q) => { const at = q.indexOf(code); if (at > 0) [q[at - 1], q[at]] = [q[at]!, q[at - 1]!]; return { base: b, quotes: q }; }), index === 0),
+        button("↓", "Move down", () => setFx((b, q) => { const at = q.indexOf(code); if (at >= 0 && at < q.length - 1) [q[at + 1], q[at]] = [q[at]!, q[at + 1]!]; return { base: b, quotes: q }; }), index === quotes.length - 1),
+        button("Remove", "Remove", () => setFx((b, q) => ({ base: b, quotes: q.filter(item => item !== code) })), quotes.length <= 1));
+      return row;
+    }));
+    el("fx-limit-note").textContent = quotes.length >= FX_MAX_QUOTES ? "Up to six currencies. Remove one to add another." : "";
+  }
   el("pages-add").addEventListener("click", () => { const widget = pages(); if (widget && options.editable()) options.pages.add(widget.id); });
   function pageRows(widget: PagesWidget) {
     const key = JSON.stringify([widget.id, widget.pages.map(page => page.id)]);
@@ -155,7 +204,7 @@ export function createWidgetSettings(options: Options) {
   }
   return {
     load() { const widget = display(); if (widget?.kind === "text") el<HTMLInputElement>("display-text").value = widget.text ?? ""; },
-    reset() { formsKey = ""; rowsKey = ""; rows.clear(); invalid.clear(); invalidColumns.clear(); session = undefined; movedNote.clear(); },
+    reset() { formsKey = ""; rowsKey = ""; fxKey = ""; rows.clear(); invalid.clear(); invalidColumns.clear(); session = undefined; movedNote.clear(); },
     get invalid() { return invalid.size > 0 || invalidColumns.size > 0; },
     get firstInvalidId() { return (invalid.keys().next().value ?? invalidColumns.keys().next().value) as string | undefined; },
     // Puts the cursor in the field that blocks Save.
@@ -189,6 +238,9 @@ export function createWidgetSettings(options: Options) {
         for (const [form, button] of formButtons) { button.setAttribute("aria-pressed", String(form === widget.form)); button.disabled = saving; }
         el("display-form-field").hidden = DISPLAY_FORMS[widget.kind].length < 2;
         el("display-text-field").hidden = widget.kind !== "text";
+        const fxWidget = fx();
+        el("fx-settings").hidden = !fxWidget;
+        if (fxWidget) fxRows(fxWidget, saving); else fxKey = "";
         el<HTMLInputElement>("display-text").disabled = saving;
       }
       const group = pages();

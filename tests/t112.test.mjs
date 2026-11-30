@@ -201,7 +201,7 @@ test('T112 quota transport ignores abandoned replies, pauses hidden pages and cl
 
 test('T112 Library sample placement/save/Undo uses the real renderer and never executes',async t=>{
  const f=await client(t);f.el('edit-layout').emit('click');f.el('shelf-toggle').emit('click');f.el('shelf-types').children.find(n=>n.dataset.libraryType==='widget').emit('click');
- const tabs=f.el('shelf-previews').children[0];assert.deepEqual(tabs.children.map(n=>n.textContent),['Clock','Text','Refresh','Codex','Claude Code']);tabs.children[3].emit('click');
+ const tabs=f.el('shelf-previews').children[0];assert.deepEqual(tabs.children.map(n=>n.textContent),['Clock','Text','Refresh','Codex','Claude Code','Exchange rates']);tabs.children[3].emit('click');
  const cards=f.el('shelf-previews').children.filter(n=>n.className.includes('shelf-card'));assert.equal(cards.length,2);assert.match(cards[0].children[1].textContent,/Sample data/);assert.equal(f.count('subscriptions'),0,'Library never starts collection');
  cards[1].emit('click');await f.drain();assert.equal(f.count('execute'),0);f.el('edit-undo').emit('click');await f.drain();
  assert.equal(f.count('configuration/save'),0);cards[1].emit('click');await f.drain();f.el('desk-save').emit('click');await f.drain();await f.drain();

@@ -20,6 +20,7 @@ import type { Approvals } from "./approvals.js";
 import { APPROVAL_TOOLS, type ApprovalHooks, type ApprovalTool } from "./approval-hooks.js";
 import { parseSubscriptionProviders } from "../../packages/contracts/subscription.js";
 import type { SubscriptionUsage } from "./subscriptions.js";
+import type { FxRates } from "./fx-rates.js";
 import type { RunningApps } from "./running-apps.js";
 
 interface Options {
@@ -39,6 +40,8 @@ interface Options {
   // T94: the layout each paired device shows (ADR-086). Without it every device shows the default layout.
   assignments?: DeviceAssignments;
   subscriptions?: Pick<SubscriptionUsage, "read">;
+  // T128 (ADR-112): exchange rates for the FX widget. The Host fetches them itself (only while a layout holds an FX widget); this route only hands the cached values to a paired device.
+  fx?: Pick<FxRates, "read">;
   // T115 (ADR-099): the running Mac apps of the Dock bar. `wanted` starts or stops the observer; the Host asks for it only while some layout shows the Dock.
   runningApps?: Pick<RunningApps, "snapshot" | "onChange" | "wanted">;
   dockDebounceMs?: number;
@@ -100,6 +103,9 @@ const staticFiles = new Map([
   ["/apps/web/widgets/display.js", ["../../apps/web/widgets/display.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/widgets/subscription.js", ["../../apps/web/widgets/subscription.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/subscription-client.js", ["../../apps/web/subscription-client.js", "text/javascript; charset=utf-8"]],
+  ["/apps/web/widgets/fx-rates.js", ["../../apps/web/widgets/fx-rates.js", "text/javascript; charset=utf-8"]],
+  ["/apps/web/fx-client.js", ["../../apps/web/fx-client.js", "text/javascript; charset=utf-8"]],
+  ["/packages/contracts/fx-rates.js", ["../../packages/contracts/fx-rates.js", "text/javascript; charset=utf-8"]],
   ["/packages/contracts/subscription.js", ["../../packages/contracts/subscription.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/approvals.js", ["../../apps/web/approvals.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/mac-dock.js", ["../../apps/web/mac-dock.js", "text/javascript; charset=utf-8"]],
@@ -348,6 +354,7 @@ export function createHost(options: Options) {
           let providers; try { providers = parseSubscriptionProviders(obj.providers); } catch { throw new Fault("INVALID_INPUT", "Choose Codex or Claude Code."); }
           json(res, 200, { subscriptions: options.subscriptions?.read(providers) ?? providers.map(provider => ({ provider, status: "unavailable", windows: [], updatedAt: null, checkedAt: Date.now(), source: null, reason: "read-failed" })) }); break;
         }
+        case "/api/fx-rates": exact(input, []); json(res, 200, { rates: options.fx?.read() ?? [] }); break;
         case "/api/apps/recent": exact(input, []); json(res, 200, parseAppRecent(options.appRecent?.() ?? { status: "unavailable", appIds: [], message: "Mac app usage observation is unavailable. Apps use name order." })); break;
         case "/api/apps": exact(input, []); json(res, 200, { apps }); break;
         case "/api/app-icon": {

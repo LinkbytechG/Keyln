@@ -52,6 +52,14 @@
               <div id="display-settings" hidden>
                 <div id="display-form-field"><span id="display-form-label" class="group-label">Form</span><div id="display-forms" class="form-options" role="group" aria-labelledby="display-form-label"></div></div>
                 <div id="display-text-field" hidden><label for="display-text">Words</label><input id="display-text" maxlength="80" autocomplete="off" placeholder="Title or note"></div>
+                <div id="fx-settings" hidden>
+                  <div class="fx-field"><label for="fx-base">Base currency</label><select id="fx-base"></select></div>
+                  <span id="fx-quotes-label" class="group-label">Rates shown</span>
+                  <ul id="fx-quotes" class="fx-quotes" aria-labelledby="fx-quotes-label"></ul>
+                  <div class="fx-field"><label for="fx-add">Add currency</label><select id="fx-add"></select></div>
+                  <p id="fx-limit-note" class="field-note" role="status" aria-live="polite"></p>
+                  <p class="field-note">ECB reference rates, updated on working days.</p>
+                </div>
                 <p id="display-message" class="field-note" role="status" aria-live="polite"></p>
               </div>
               <div id="pages-settings" hidden>

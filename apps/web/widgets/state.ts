@@ -1,4 +1,5 @@
 import type { Execution, ThemeName } from "../../../packages/contracts/index.js";
+import type { FxCode, FxSnapshot } from "../../../packages/contracts/fx-rates.js";
 import type { SubscriptionProvider, SubscriptionSnapshot } from "../../../packages/contracts/subscription.js";
 
 // T44: the read-only snapshot of the desk that every widget draws from. app.ts builds it in render() and hands it to the runtime;
@@ -26,6 +27,8 @@ export interface DeskState {
   readonly refresh: RefreshState;
   readonly settings: { readonly themeNote: string };
   readonly subscriptions?: Readonly<Partial<Record<SubscriptionProvider, SubscriptionSnapshot>>>;
+  // T128: the exchange rates the Host holds, per base currency. Runtime data, never saved in a layout.
+  readonly fxRates?: Readonly<Partial<Record<FxCode, FxSnapshot>>>;
 }
 export const READY_LINE = "Choose a configured button to send one action.";
 // What the widgets are created showing, before the first render: the same as the markup the page had before T44.

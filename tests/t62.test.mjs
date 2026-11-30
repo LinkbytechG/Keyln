@@ -60,7 +60,7 @@ test('system components are not in the configuration; the other widgets and thei
   const ok=[display('c','clock','time',{x:4,y:0,size:'M'}),
     display('f','refresh','button',{x:6,y:0,size:'S'}),display('t','text','title',{x:0,y:2,size:'M'},{text:'Hello'})];
   assert.deepEqual(C.parseConfig(layout(ok)),layout(ok));
-  for(const [kind,forms] of Object.entries(C.DISPLAY_FORMS))for(const form of forms){const w=display('w',kind,form,{x:0,y:0},kind==='text'?{text:'x'}:{});C.parseConfig(layout([w]));}
+  for(const [kind,forms] of Object.entries(C.DISPLAY_FORMS))for(const form of forms){const w=display('w',kind,form,{x:0,y:0},kind==='text'?{text:'x'}:kind==='fx-rates'?{base:'USD',quotes:['CNY']}:{});C.parseConfig(layout([w]));}
   bad(layout([display('c','clock','tabs')]));bad(layout([display('t','text','title',{},{})]));bad(layout([display('c','clock','time',{},{text:'no text here'})]));
   bad(layout([display('t','text','title',{},{text:'x'.repeat(81)})]));C.parseConfig(layout([display('t','text','title',{},{text:'x'.repeat(80)})]));C.parseConfig(layout([display('t','text','note',{},{text:''})]));
   bad(layout([display('t','text','title',{},{text:'two\nlines'})]));

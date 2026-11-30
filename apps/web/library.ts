@@ -2,6 +2,7 @@ import { sizingFor, widgetPresetU, widgetPresetSpan, sizingContext, resolveWidge
 import { createAppLibrary } from "./library-apps.js";
 import { clockWidget, textWidget } from "./widgets/display.js";
 import { codexUsageWidget, claudeUsageWidget } from "./widgets/subscription.js";
+import { fxRatesWidget } from "./widgets/fx-rates.js";
 import { refreshWidget } from "./widgets/refresh.js";
 import type { WidgetContext, WidgetInstance } from "./widgets/registry.js";
 import { setIcon, type SymbolName } from "./presentation.js";
@@ -15,7 +16,7 @@ export const LIBRARY_TYPES: readonly LibraryType[] = [
   { key: "app", name: "App", note: "Open a Mac application", symbol: "app-window", keywords: "app application" },
   { key: "other", name: "Other Key", note: "Shortcuts, scripts and workflows", symbol: "keyboard", keywords: "shortcut shell script mac workflow" },
   { key: "pages", name: "Pages", note: "Pages of components", symbol: "layout-grid", keywords: "pages page" },
-  { key: "widget", name: "Widget", note: "Clock, text and subscription quota", symbol: "sun", keywords: "widget clock text refresh subscription quota" },
+  { key: "widget", name: "Widget", note: "Clock, text, quota and exchange rates", symbol: "sun", keywords: "widget clock text refresh subscription quota exchange rates currency fx money" },
 ];
 export const OTHER_KEY_TABS = [
   { name: "Shortcut", action: "keyboard.shortcut" }, { name: "Shell script", action: "shell.run" },
@@ -27,6 +28,7 @@ const WIDGET_TYPES: readonly LibraryType[] = [
   { key: "refresh", name: "Refresh", note: "Reload this page", symbol: "refresh", keywords: "", forms: [{ form: "button", name: "Button" }] },
   { key: "codex-usage", name: "Codex", note: "Subscription remaining quota", symbol: "keyboard", keywords: "", forms: [{ form: "quota", name: "Subscription" }] },
   { key: "claude-usage", name: "Claude Code", note: "Subscription remaining quota", symbol: "keyboard", keywords: "", forms: [{ form: "quota", name: "Subscription" }] },
+  { key: "fx-rates", name: "Exchange rates", note: "ECB reference rates", symbol: "globe", keywords: "", forms: [{ form: "rates", name: "Rates" }] },
 ];
 // The definition owns both the preset dimensions and the choices offered by Edit.
 export function tiersFor(kind: string, form?: string): readonly SizeTier[] {
@@ -115,8 +117,8 @@ export function createLibrary(options: Options) {
       const instance = (spec.type === "clock" ? clockWidget : textWidget).create(context);
       if (spec.type === "text") instance.words?.(spec.form === "title" ? "Title" : "A note");
       widgetPreviews.push(instance); sample.append(instance.element);
-    } else if (spec.type === "codex-usage" || spec.type === "claude-usage") {
-      const instance = (spec.type === "codex-usage" ? codexUsageWidget : claudeUsageWidget).create(context);
+    } else if (spec.type === "codex-usage" || spec.type === "claude-usage" || spec.type === "fx-rates") {
+      const instance = (spec.type === "codex-usage" ? codexUsageWidget : spec.type === "fx-rates" ? fxRatesWidget : claudeUsageWidget).create(context);
       // Render the actual preset, then scale the whole preview. Shrinking its layout would hide quota rows in the non-scrollable Library card.
       instance.element.style.width = `${size.w}px`; instance.element.style.height = `${size.h}px`;
       instance.element.style.flex = "none"; instance.element.style.transform = `scale(${scale})`; instance.element.style.transformOrigin = "top left";
@@ -156,7 +158,7 @@ export function createLibrary(options: Options) {
       box.style.width = `${size.w}px`; box.style.height = `${size.h}px`;
       glyph.setAttribute("aria-hidden", "true"); setIcon(glyph, type.symbol); box.append(glyph); sample.append(box);
       }
-      card.append(sample, node("span", "shelf-caption", caption + (spec.type === "codex-usage" || spec.type === "claude-usage" ? " · Sample data" : "")));
+      card.append(sample, node("span", "shelf-caption", caption + (spec.type === "codex-usage" || spec.type === "claude-usage" || spec.type === "fx-rates" ? " · Sample data" : "")));
       // A press that moves carries a copy over the canvas (by touch, after a hold: T85); a click (or Enter) appends the component in shared order.
       watchPress(card, { enabled: options.editable,
         drag: pointer => options.drag(card, spec, span, pointer, typeof sample.cloneNode === "function" ? sample.cloneNode(true) as HTMLElement : undefined),

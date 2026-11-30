@@ -17,6 +17,8 @@ export interface WidgetInstance {
   // T50: only the text widget takes this: the words the placement says (never markup).
   words?(value: string): void;
   preset?(value: SizeTier): void;
+  // T128: only the exchange-rate widget takes this: the currencies the placement says.
+  currencies?(base: string, quotes: readonly string[]): void;
 }
 export interface WidgetContext {
   readonly form: string;

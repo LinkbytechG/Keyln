@@ -1705,3 +1705,42 @@ dialog.approval-overlay{margin:0;border:0;width:100%;height:100%;max-width:none;
 .approval-buttons button{min-height:64px;font-size:18px;justify-content:center}
 .approval-toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));z-index:121;transform:translateX(-50%);max-width:calc(100vw - 24px);padding:12px 18px;border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--surface);color:var(--text);box-shadow:0 12px 40px color-mix(in srgb,var(--bg) 70%,transparent);font-size:15px}
 .approval-toast[hidden]{display:none}
+
+/* T128: exchange-rate readout (ADR-112). Like the subscription readout it only uses theme tokens, so every theme and the phone layout inherit it. Rates are runtime data. */
+.w-fx{container-type:size;display:flex;flex-direction:column;overflow:hidden;padding:clamp(8px,6.7%,16px);background:var(--key);color:var(--text);border-radius:var(--radius-key);font-family:var(--font-ui);font-variant-numeric:tabular-nums;line-height:1.3}
+.fx-head{display:flex;align-items:baseline;gap:8px;flex-shrink:0;min-height:20px;min-width:0}
+.fx-name{font-size:clamp(11px,7.5cqw,16px);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fx-unit{margin-left:auto;font-size:clamp(9px,5.8cqw,12px);color:var(--muted);white-space:nowrap}
+.fx-rows{display:flex;flex:1 1 auto;flex-direction:column;min-height:0;overflow:hidden;margin-top:6px}
+.fx-row{flex:1 1 0;min-height:0;max-height:48px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;column-gap:clamp(6px,4cqw,12px);border-top:1px solid var(--line)}
+.fx-row:first-child{border-top:0}
+.fx-label{display:flex;flex-direction:column;min-width:0;line-height:1.15}
+.fx-code{font-size:clamp(11px,6.8cqw,14px);font-weight:600;letter-spacing:.02em}
+.fx-currency{font-size:clamp(9px,5.2cqw,11px);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fx-rate{font-size:clamp(12px,8cqw,18px);font-weight:500;text-align:right;white-space:nowrap}
+.fx-change{min-width:5.4em;font-size:clamp(9px,5.6cqw,12px);text-align:right;white-space:nowrap;color:var(--muted)}
+.fx-change[data-dir=up]{color:var(--ok-text)}
+.fx-change[data-dir=down]{color:var(--warn)}
+.fx-message{margin-block:auto;min-height:0;overflow:auto}
+.fx-state-title{font-size:clamp(11px,7.5cqw,16px);font-weight:500;line-height:1.3;margin:12px 0 6px}
+.fx-state-detail{font-size:clamp(9px,6.2cqw,13px);color:var(--muted);line-height:1.35;margin:0}
+.fx-foot{flex-shrink:0;margin-top:auto;padding-top:6px;font-size:clamp(9px,5.8cqw,12px);line-height:1.3;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.fx-foot[data-warning=true]{color:var(--warn)}
+.w-fx[data-stale=true] .fx-rows{opacity:.55}
+.w-fx[data-compact=true]{padding:clamp(8px,5%,12px);padding-block:8px}
+.w-fx[data-compact=true] .fx-head{min-height:18px}
+.w-fx[data-compact=true] .fx-rows{margin-top:2px}
+.w-fx[data-compact=true] .fx-row{min-height:16px}
+.w-fx[data-compact=true] .fx-foot{padding-top:2px;min-height:15px}
+.w-fx[data-compact=true] .fx-foot:empty{display:none}
+/* A short Compact readout (the phone layout's 2×1 is about 75px tall) keeps both rates and drops the footer; dimmed rows still show stale or disconnected data. */
+@container (max-height:96px){.fx-foot{display:none}}
+.w-fx[data-compact=true] .fx-state-title{font-size:clamp(10px,6.5cqw,14px);margin:6px 0 3px}
+.w-fx[data-compact=true] .fx-state-detail{font-size:clamp(9px,5.5cqw,12px)}
+.shelf-widget-sample .w-fx{width:100%;height:100%;box-sizing:border-box;pointer-events:none}
+/* The exchange-rate settings: one row per shown currency, like the page list of a Pages widget. */
+.fx-field{display:grid;gap:4px;margin-top:10px}
+.fx-quotes{list-style:none;margin:0 0 4px;padding:0;display:grid;gap:6px}
+.fx-quote-row{display:grid;grid-template-columns:minmax(0,1fr) var(--ctl-h) var(--ctl-h) auto;gap:6px;align-items:center}
+.fx-quote-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+@media(max-width:600px){.fx-quote-row{grid-template-columns:minmax(0,1fr) var(--ctl-h) var(--ctl-h)}.fx-quote-row .pages-row-button:last-child{grid-column:1 / -1}}

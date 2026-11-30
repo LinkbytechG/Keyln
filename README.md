@@ -13,6 +13,7 @@ Nothing leaves your network. There is no cloud service, account or database: the
 - **Clear results**: each run shows whether the Mac received it, finished it, failed, or the result is unknown. Unknown results are never retried automatically.
 - **Look**: built-in themes, custom themes, key colours, real Mac app icons, a built-in icon set, your own PNG/WebP images, and an optional Iconify icon search through the Mac.
 - **Layouts**: export and import layout files; the Mac keeps a backup of the last valid layout and can restore it.
+- **Exchange rates**: a display widget for 1-6 currencies against a base currency, with the change since the previous working day. It shows ECB reference rates (updated on working days), fetched by your Mac only while the widget is placed.
 - **Mac Dock strip**: an optional bar of the apps currently running on the Mac.
 - **Installable web app**: install it as a PWA on the device. It is online-first; there is no offline mode.
 - **Runs at login**: a per-user background service, plus a menu bar app for status, start/stop, management login and a QR code of the address.
@@ -188,6 +189,7 @@ When Claude Code or Codex asks for permission to run a command or edit a file, a
 - A device can only trigger actions already saved on the Mac, by ID. There is no endpoint that accepts an arbitrary command.
 - The management page (`/admin`) only accepts connections from the Mac itself and needs its own short-lived login code.
 - One action runs at a time; busy requests are rejected, not queued.
+- Exchange rates: only while an Exchange rates widget is placed in a layout, the Mac (not the device) contacts `api.frankfurter.dev` over HTTPS, sending currency codes only. Devices never contact it; the page is limited to the Mac's own address.
 - AI approvals use a separate owner-only Unix socket that can only submit and withdraw approval requests; it cannot read the management login code or run anything.
 
 If you find a security problem, please report it privately rather than in a public issue.

@@ -2,7 +2,8 @@ import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readF
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
-import { applySplit, CONFIG_FORMAT, DOCK_OPTION_KEYS, DOCK_OPTION_SPECS, dockOptionMap, exact, Fault, initialConfig, isCustomThemeId, layoutDock, layoutDockOptions, layoutName, layoutTheme, MAX_CONFIG_BYTES, parseConfig, parseConfigDocument, parseCustomThemes, parseLayoutContent, parseLibraryContent, validDockOption,
+import type { FxWant } from "../../packages/contracts/fx-rates.js";
+import { configFxWants, applySplit, CONFIG_FORMAT, DOCK_OPTION_KEYS, DOCK_OPTION_SPECS, dockOptionMap, exact, Fault, initialConfig, isCustomThemeId, layoutDock, layoutDockOptions, layoutName, layoutTheme, MAX_CONFIG_BYTES, parseConfig, parseConfigDocument, parseCustomThemes, parseLayoutContent, parseLibraryContent, validDockOption,
   parseThemeChoice, readConfig, record, resolveLayout, revision, sameContent, splitView, viewFor,
   type Action, type AppInfo, type Config, type ConfigDocument, type DockOptionKey, type DockOptionMap, type DockOptions, type Layout, type SplitView, type ThemeChoice } from "../../packages/contracts/index.js";
 
@@ -110,6 +111,8 @@ export class ConfigStore {
   dock(name?: string): boolean { return layoutDock(this.doc(), name); }
   /** T117: the Mac Dock options of the layout as a full map (every known option, on or off). */
   dockOptions(name?: string): DockOptionMap { return layoutDockOptions(this.doc(), name); }
+  /** T128: the currencies the exchange-rate widgets of every layout ask for (nothing while the layout is unreadable). */
+  fxWants(): FxWant[] { try { return this.available ? configFxWants(this.doc()) : []; } catch { return []; } }
   /** T115: whether any layout shows it (the Host observes running apps only then). */
   get anyDock(): boolean { return this.available && this.doc().layouts.some(layout => layout.dock === true); }
   private readBackup() {

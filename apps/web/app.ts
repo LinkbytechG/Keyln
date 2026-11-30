@@ -1,7 +1,7 @@
 import { moveToPage, moveToPageSwap, moveToSlot, moveWidget, swapWidgets, resizeWidget, type Container } from "./page-layout.js";
 import { createMoveMode } from "./move-mode.js";
 import { createFullScreen } from "./full-screen.js";
-import { Fault, EVENT_PATH, EVENT_PROTOCOL, DEFAULT_THEME, allComponents, applySplit, findComponent, isBlank, isPages, locate, resolveTheme, parseHostEvent, parseExecution, parseConfig, parseScriptInfo, parseShortcutInfo, parseWindows, parseAppRecent, splitView, stableId, needsConfirmation, viewFor,
+import { Fault, EVENT_PATH, EVENT_PROTOCOL, DEFAULT_THEME, allComponents, applySplit, fxWantsOf, findComponent, isBlank, isPages, locate, resolveTheme, parseHostEvent, parseExecution, parseConfig, parseScriptInfo, parseShortcutInfo, parseWindows, parseAppRecent, splitView, stableId, needsConfirmation, viewFor,
   type AppInfo, type Component, type Config, type ConfigDocument, type Execution, type StateEvent, type ScriptInfo, type ShortcutInfo, type CustomTheme, type ThemeChoice, type ThemeName } from "../../packages/contracts/index.js";
 import { createControlDesk, type DropTarget, type TileFeedback } from "./console.js";
 import { createLibrary, type LibrarySpec } from "./library.js";
@@ -28,6 +28,7 @@ import { createZones, dockReserve, dockStrip, planZones, safeInsets, type Insets
 import { createMacDock } from "./mac-dock.js";
 import { createApprovals } from "./approvals.js";
 import { createSubscriptionClient } from "./subscription-client.js";
+import { createFxClient } from "./fx-client.js";
 import { isSubscriptionKind, subscriptionProvider, type SubscriptionProvider } from "../../packages/contracts/subscription.js";
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -50,6 +51,7 @@ let desk: DeskState = initialDeskState(DEFAULT_THEME);
 // Widgets draw from the last snapshot; a patch changes only what it names.
 function paint(patch: Partial<DeskState>) { desk = { ...desk, ...patch }; widgets.update(desk); controlDesk.updateWidgets(desk); }
 const subscriptionClient = createSubscriptionClient(subscriptions => paint({ subscriptions }));
+const fxClient = createFxClient(fxRates => paint({ fxRates }));
 // Back to Use mode: a draft asks by itself.
 function leaveEdit() { editor.requestUse(); }
 // ADR-064/ADR-087: the theme a device shows is the theme of its layout, kept on the Mac (a field of the layout in config.json); a custom theme that was deleted means the default theme.
@@ -406,12 +408,13 @@ function render() {
     refresh: refreshState(),
     settings: { themeNote: blocked || themeNote },
   };
-  if (!config) { subscriptionClient.sync([], false); paint(early); layoutZones(); askForTheme(); return; }
+  if (!config) { subscriptionClient.sync([], false); fxClient.sync([], false); paint(early); layoutZones(); askForTheme(); return; }
   const view = editor.view || config;
   const subscriptionProviders: SubscriptionProvider[] = [];
   for (const widget of view.widgets) for (const candidate of isPages(widget) ? widget.pages.flatMap(page => page.widgets) : [widget])
     if (isSubscriptionKind(candidate.kind)) subscriptionProviders.push(subscriptionProvider(candidate.kind));
   subscriptionClient.sync(paired ? subscriptionProviders : [], connected && eventsReady && paired);
+  fxClient.sync(paired ? fxWantsOf(view.widgets) : [], connected && eventsReady && paired);
   // A Pages widget shows its chosen page; a choice that is gone (a deleted page, a reload) falls back to the first page.
   for (const widget of view.widgets) if (isPages(widget)) pageOf.set(widget.id, shownPageId(widget));
   for (const id of [...pageOf.keys()]) if (!view.widgets.some(widget => widget.id === id)) pageOf.delete(id);

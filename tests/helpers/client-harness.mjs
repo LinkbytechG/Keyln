@@ -11,7 +11,7 @@ const withLayoutInfo=config=>{if(config&&typeof config==='object'&&Array.isArray
 // Surface touch evidence. Moved here from client.test.mjs so more than one test file can drive the client.
 let scenario=0;
 export const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
-export async function client(t,{initialPending,initialButton='primary',activeProfile,configuration,scripts=[],shortcuts=[],apps=[{id:'test.app',name:'Fake app'}],autoState=true,iconReply,cachedTheme,deviceTheme,viewport,localSeed,indexedDB,moveMode='insert',dock=false,running,dockOptions}={}) {
+export async function client(t,{initialPending,initialButton='primary',activeProfile,configuration,scripts=[],shortcuts=[],apps=[{id:'test.app',name:'Fake app'}],autoState=true,iconReply,cachedTheme,deviceTheme,viewport,localSeed,indexedDB,moveMode='insert',dock=false,running,dockOptions,fx:fxRows}={}) {
   class Element {
     textContent='';value='';hidden=false;disabled=false;checked=false;dataset={};listeners=new Map();
     children=[];attributes=new Map();parentNode=undefined;root=false;id='';scrollTop=0;scrollLeft=0;
@@ -47,7 +47,7 @@ export async function client(t,{initialPending,initialButton='primary',activePro
   if(activeProfile)storage.set("keyln.active-pages",JSON.stringify({pages:activeProfile}));
   let current;
   const initialTheme=deviceTheme;
-  const f={dock,running,dockOptions:{hideKeyedApps:false,align:'center',...dockOptions},activations:[],deviceTheme:initialTheme,el,downloads:[],downloadNames:[],sockets:[],calls:[],intervals:[],timers,storage,local,windowEvents:new Map(),documentEvents:new Map(),execute:deferred(),heldState:undefined,heldResult:undefined,resultFault:undefined};
+  const f={dock,running,fx:fxRows,dockOptions:{hideKeyedApps:false,align:'center',...dockOptions},activations:[],deviceTheme:initialTheme,el,downloads:[],downloadNames:[],sockets:[],calls:[],intervals:[],timers,storage,local,windowEvents:new Map(),documentEvents:new Map(),execute:deferred(),heldState:undefined,heldResult:undefined,resultFault:undefined};
   current={config:withLayoutInfo(compat(configuration)||fromGrid({revision:4,profiles:[{id:'main',name:'My buttons'}],buttons:[{id:'primary',profileId:'main',position:0,label:'Test app',icon:'app',action:{type:'app.open',appId:'test.app'}}]})),scripts,shortcuts,busy:false,instanceId:randomUUID()};
   Object.defineProperty(f,'state',{enumerable:true,get:()=>current,set:value=>{current={...value,config:withLayoutInfo(compat(value.config))};}});
   const deep=(node,match)=>{for(const child of node.children??[]){if(match(child))return child;const found=deep(child,match);if(found)return found;}return undefined;};
@@ -130,6 +130,7 @@ export async function client(t,{initialPending,initialButton='primary',activePro
         if(JSON.stringify(next)!==JSON.stringify(f.dockOptions)){f.dockOptions=next;f.state={...f.state,config:{...f.state.config,layoutRevision:(f.state.config.layoutRevision??0)+1}};}
         return response({options:{...f.dockOptions},layoutName:f.state.config.layoutName,previousLayoutRevision,layoutRevision:f.state.config.layoutRevision});
       }
+      if(path==='/api/fx-rates')return response({rates:f.fx??[]});
       if(path==='/api/running-apps')return response(f.running??{status:'ready',apps:[]});
       if(path==='/api/dock/activate'){const input=JSON.parse(options.body);f.activations.push(input);return {ok:true,status:202,json:async()=>({execution:f.execution('accepted',{requestId:input.requestId})})};}
       if(path==='/api/apps/recent')return response(f.heldRecent?await f.heldRecent.promise:f.recent??{status:'observing',appIds:[]});

@@ -1714,6 +1714,23 @@ dialog.approval-overlay{margin:0;border:0;width:100%;height:100%;max-width:none;
 .approval-toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));z-index:121;transform:translateX(-50%);max-width:calc(100vw - 24px);padding:12px 18px;border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--surface);color:var(--text);box-shadow:0 12px 40px color-mix(in srgb,var(--bg) 70%,transparent);font-size:15px}
 .approval-toast[hidden]{display:none}
 
+/* T130 (ADR-114): the AI task-done reminder. A light card fixed at the top (above the Edit bar and menus, below the confirmation and approval cards); it never blocks the page behind it. Theme tokens only. */
+.reminder-card-host{position:fixed;z-index:80;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(520px,calc(100vw - 24px));pointer-events:none}
+.reminder-card-host[hidden]{display:none}
+.reminder-card{pointer-events:auto;display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--surface);color:var(--text);box-shadow:0 12px 40px color-mix(in srgb,var(--bg) 70%,transparent)}
+.reminder-head{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:14px}
+.reminder-source{margin:0;flex:none;font-weight:650}
+.reminder-project{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.reminder-count{flex:none;margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted)}
+.reminder-summary{margin:0;font-size:15px;line-height:1.4;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.reminder-summary[hidden]{display:none}
+.reminder-note{margin:0;font-size:13px;color:var(--muted)}
+.reminder-note:empty{display:none}
+.reminder-buttons{display:flex;justify-content:space-between;gap:12px}
+.reminder-buttons button{min-height:48px;font-size:16px;justify-content:center}
+.reminder-buttons .reminder-jump{margin-left:auto;max-width:70%;overflow:hidden;text-overflow:ellipsis}
+.reminder-buttons button[hidden]{display:none}
+
 /* T128: exchange-rate readout (ADR-112). Like the subscription readout it only uses theme tokens, so every theme and the phone layout inherit it. Rates are runtime data. */
 .w-fx{container-type:size;display:flex;flex-direction:column;overflow:hidden;padding:clamp(8px,6.7%,16px);background:var(--key);color:var(--text);border-radius:var(--radius-key);font-family:var(--font-ui);font-variant-numeric:tabular-nums;line-height:1.3}
 .fx-head{display:flex;align-items:baseline;gap:8px;flex-shrink:0;min-height:20px;min-width:0}

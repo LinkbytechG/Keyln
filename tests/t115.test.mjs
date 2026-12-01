@@ -61,7 +61,7 @@ test('T115 contracts: running apps and the running-apps event are strict, bounde
   const many=n=>Array.from({length:n},(_,i)=>app(`app.n${i}`));assert.equal(C.parseRunningApps({status:'ready',apps:many(C.MAX_DOCK_APPS)}).apps.length,64);assert.throws(()=>C.parseRunningApps({status:'ready',apps:many(65)}));
   const event={type:'running-apps',version:2,instanceId:randomUUID(),sequence:3,...ok};assert.deepEqual(C.parseHostEvent(event),event);
   assert.throws(()=>C.parseHostEvent({...event,version:1}));assert.throws(()=>C.parseHostEvent({...event,extra:true}));assert.throws(()=>C.parseHostEvent({...event,sequence:0}));
-  assert.equal(C.EVENT_PROTOCOL_V4,'keyln.events.v4');assert.deepEqual([...C.EVENT_PROTOCOLS],['keyln.events.v5','keyln.events.v4','keyln.events.v3']);
+  assert.equal(C.EVENT_PROTOCOL_V4,'keyln.events.v4');assert.deepEqual([...C.EVENT_PROTOCOLS],['keyln.events.v7','keyln.events.v6','keyln.events.v5','keyln.events.v4','keyln.events.v3']);
 });
 
 test('T115 store: setDock writes only the layout field, raises only the layout revision, removes the field when off, and the same value writes nothing',t=>{

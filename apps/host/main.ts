@@ -5,7 +5,7 @@ import { networkInterfaces } from "node:os";
 import { Auth } from "./auth.js";
 import { ConfigStore, defaultDataDir, lockDataDir } from "./store.js";
 import { archiveLegacyData } from "./archive.js";
-import { installedApps, nativeDiagnostics, applicationWindows, nativeAppIcon, nativeAppIcons } from "./native.js";
+import { installedApps, nativeDiagnostics, applicationWindows, nativeAppIcon, nativeAppIcons, nativeActivate } from "./native.js";
 import { EXECUTION_TIMEOUT_MS, Scheduler } from "./scheduler.js";
 import { createHost } from "./server.js";
 import { LocalAdmin } from "./admin.js";
@@ -14,6 +14,7 @@ import { actionAdapter } from "./shell.js";
 import { ShortcutsCatalog } from "./shortcuts.js";
 import { localManagement } from "./local-management.js";
 import { Approvals } from "./approvals.js";
+import { Reminders } from "./reminders.js";
 import { approvalPath, approvalSocket } from "./approval-socket.js";
 import { ApprovalHooks } from "./approval-hooks.js";
 import { readVersion } from "./version.js";
@@ -62,9 +63,11 @@ try {
   fxRates = new FxRates({ wanted: () => store.fxWants() }); fxRates.start();
   // T127 (ADR-111): AI permission approvals. The socket is optional: if it cannot be opened, Keyln runs without approvals and says why.
   const approvals = new Approvals();
+  // T130 (ADR-114): AI task-done reminders arrive on the same socket; the front Mac app comes from the app usage observer.
+  const reminders = new Reminders({ frontmost: () => appUsage?.frontmost() });
   let closeApprovals: (() => Promise<void>) | undefined;
-  try { closeApprovals = await approvalSocket(dir, approvals); } catch (error) { console.error(`AI approvals are off: ${(error as Error).message}`); }
-  const server = createHost({ approvals: closeApprovals ? approvals : undefined, approvalHooks: closeApprovals ? new ApprovalHooks(approvalPath(dir)) : undefined, origin, store, auth, admin, scripts, shortcuts, scheduler, apps, appRecent: () => appUsage!.snapshot(), windows: applicationWindows, appIcon: nativeAppIcon, appIcons: nativeAppIcons,
+  try { closeApprovals = await approvalSocket(dir, approvals, reminders); } catch (error) { console.error(`AI approvals are off: ${(error as Error).message}`); }
+  const server = createHost({ reminders: closeApprovals ? reminders : undefined, activateApp: nativeActivate, approvals: closeApprovals ? approvals : undefined, approvalHooks: closeApprovals ? new ApprovalHooks(approvalPath(dir)) : undefined, origin, store, auth, admin, scripts, shortcuts, scheduler, apps, appRecent: () => appUsage!.snapshot(), windows: applicationWindows, appIcon: nativeAppIcon, appIcons: nativeAppIcons,
     iconSearch: new IconifyClient(), iconLibrary, assignments, subscriptions: subscriptionUsage, fx: fxRates, runningApps,
     tls: { key: readFileSync(join(dir, "tls/server.key")), cert: readFileSync(join(dir, "tls/server.pem")) },
     onPair: (id, name) => console.log(`\nPairing request ${id} from ${JSON.stringify(name)}. Compare this ID on Surface, then type: approve ${id}`),

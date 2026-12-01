@@ -13,7 +13,7 @@ const EVENTS = ["PermissionRequest", "PostToolUse", "Stop", "UserPromptSubmit"] 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const PERMISSION_TIMEOUT_SECONDS = 150, CONTINUED_TIMEOUT_SECONDS = 10;
 
-export interface HookRow { tool: ApprovalTool; name: string; path: string; status: "installed" | "not-installed" | "unreadable"; reason?: string; note?: string }
+export interface HookRow { tool: ApprovalTool; name: string; path: string; status: "installed" | "not-installed" | "unreadable"; reason?: string; note?: string; outdated?: boolean }
 export interface HookChange { changed: boolean; warning?: string }
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => !!value && typeof value === "object" && !Array.isArray(value);
@@ -21,8 +21,11 @@ const isObject = (value: unknown): value is Json => !!value && typeof value === 
 export const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 export function hookCommands(tool: ApprovalTool, socketPath: string): { permission: string; continued: string } {
-  const command = (seconds: number, route: string) => `curl -sf --unix-socket ${shellQuote(socketPath)} --max-time ${seconds} -X POST -H 'Content-Type: application/json' --data-binary @- http://keyln/hooks/${tool}/${route} || true`;
-  return { permission: command(140, "permission"), continued: command(3, "continued") };
+  // T130 (ADR-114): the continued command also tells the Host which process is the tool ($PPID of the hook's sh; double quotes so sh expands it) to find the app a reminder jumps to.
+  const command = (seconds: number, route: string, extra = "") => `curl -sf --unix-socket ${shellQuote(socketPath)} --max-time ${seconds} -X POST -H 'Content-Type: application/json'${extra} --data-binary @- http://keyln/hooks/${tool}/${route} || true`;
+  // T130 addendum: Claude Code's permission command sends it too, for the notice of a question. Codex's is unchanged (it has no question tool that reaches this hook).
+  const pid = ' -H "X-Keyln-Pid: $PPID"';
+  return { permission: command(140, "permission", tool === "claude" ? pid : ""), continued: command(3, "continued", pid) };
 }
 
 export class ApprovalHooks {
@@ -70,6 +73,14 @@ export class ApprovalHooks {
       return !!groups && groups.some(group => JSON.stringify(group) === want);
     });
   }
+  /** T130: some Keyln entry that is not the current command for its event (an install from before the reminders, or before question notices). */
+  private stale(tool: ApprovalTool, hooks: Json): boolean {
+    const commands = hookCommands(tool, this.socketPath);
+    return EVENTS.some(event => {
+      const current = event === "PermissionRequest" ? commands.permission : commands.continued;
+      return ((hooks[event] as unknown[] | undefined) ?? []).some(group => this.groupHooks(group)?.some(hook => this.ours(tool, hook) && (hook as Json).command !== current));
+    });
+  }
   inspect(tool: ApprovalTool): HookRow {
     const path = this.path(tool), row = { tool, name: NAMES[tool], path };
     const trust = tool === "codex" ? "Trust the Keyln hook once in Codex /hooks." : undefined;
@@ -77,8 +88,9 @@ export class ApprovalHooks {
       const { root } = this.load(path), hooks = (root.hooks ?? {}) as Json;
       if (this.complete(tool, root)) return { ...row, status: "installed", ...(trust ? { note: trust } : {}) };
       const partial = EVENTS.some(event => this.hasOurs(tool, (hooks[event] as unknown[] | undefined) ?? []));
-      const note = [partial ? "Partly installed. Install repairs it." : "", trust ?? ""].filter(Boolean).join(" ");
-      return { ...row, status: "not-installed", ...(note ? { note } : {}) };
+      const outdated = this.stale(tool, hooks);
+      const note = [outdated ? "Out of date. Install updates it." : partial ? "Partly installed. Install repairs it." : "", outdated && tool === "codex" ? "Then re-trust the Keyln hooks in Codex /hooks." : trust ?? ""].filter(Boolean).join(" ");
+      return { ...row, status: "not-installed", ...(note ? { note } : {}), ...(outdated ? { outdated: true } : {}) };
     } catch (error) {
       if (!(error instanceof Fault)) throw error;
       return { ...row, status: "unreadable", reason: error.message };

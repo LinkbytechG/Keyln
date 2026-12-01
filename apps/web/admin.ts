@@ -10,7 +10,7 @@ interface LocalScript {
 interface AdminState { origin: string; expiresAt: number; devices: Device[]; pairing: { expiresAt: number | null; pending: Pending | null };
   scriptRegistry?: { revision: number; scripts: LocalScript[] };
   layout?: { available:boolean;reason:string;backup:{available:boolean;stamp?:string;revision?:number;pages?:number;components?:number;workflows?:number;message:string} } }
-interface ApprovalTool { tool: "claude" | "codex"; name: string; path: string; status: "installed" | "not-installed" | "unreadable"; reason?: string; note?: string }
+interface ApprovalTool { tool: "claude" | "codex"; name: string; path: string; status: "installed" | "not-installed" | "unreadable"; reason?: string; note?: string; outdated?: boolean }
 interface ApprovalsState { available: boolean; tools: ApprovalTool[]; changed?: boolean; warning?: string }
 let approvalTools: ApprovalsState | undefined;
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -127,10 +127,10 @@ function renderApprovals(): void {
   for (const row of approvalTools.tools) {
     const item = document.createElement("article"), name = document.createElement("h3"), status = document.createElement("p"), path = document.createElement("p"), actions = document.createElement("div");
     item.className = "device"; item.dataset.tool = row.tool; name.textContent = row.name;
-    status.textContent = row.status === "installed" ? "Installed" : row.status === "not-installed" ? "Not installed" : `Can't read: ${row.reason ?? "unknown reason"}`;
+    status.textContent = row.status === "installed" ? "Installed" : row.outdated ? "Out of date" : row.status === "not-installed" ? "Not installed" : `Can't read: ${row.reason ?? "unknown reason"}`;
     path.className = "hint mono-path"; path.textContent = row.path; actions.className = "actions";
     const install = document.createElement("button"), remove = document.createElement("button");
-    install.type = "button"; install.className = "primary"; install.textContent = row.status === "installed" ? "Reinstall" : "Install"; install.disabled = row.status === "unreadable";
+    install.type = "button"; install.className = "primary"; install.textContent = row.status === "installed" ? "Reinstall" : row.outdated ? "Update" : "Install"; install.disabled = row.status === "unreadable";
     remove.type = "button"; remove.textContent = "Remove"; remove.disabled = row.status === "unreadable";
     install.onclick = () => void changeApprovals(row, "install"); remove.onclick = () => void changeApprovals(row, "remove");
     actions.append(install, remove); item.append(name, status, path);

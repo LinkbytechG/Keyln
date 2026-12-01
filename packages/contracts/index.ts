@@ -254,11 +254,14 @@ export interface Execution {
   workflow?:WorkflowResult;
 }
 export const EVENT_PATH = "/api/events";
-// T115 (ADR-099): v4 adds the running-apps event. T127 (ADR-111): v5 adds the approvals event. The Host still accepts v4 and v3 pages (v3 never receives running-apps; v3 and v4 never receive approvals); this page offers v5 only.
+// T115 (ADR-099): v4 adds the running-apps event. T127 (ADR-111): v5 adds the approvals event. T130 (ADR-114): v6 adds the reminders event. The Host still accepts v5, v4 and v3 pages
+// (v3 never receives running-apps; v3 and v4 never receive approvals; v3, v4 and v5 never receive reminders); this page offers v6 only.
 export const EVENT_PROTOCOL_V3 = "keyln.events.v3";
 export const EVENT_PROTOCOL_V4 = "keyln.events.v4";
-export const EVENT_PROTOCOL = "keyln.events.v5";
-export const EVENT_PROTOCOLS: readonly string[] = [EVENT_PROTOCOL, EVENT_PROTOCOL_V4, EVENT_PROTOCOL_V3];
+export const EVENT_PROTOCOL_V5 = "keyln.events.v5";
+export const EVENT_PROTOCOL_V6 = "keyln.events.v6";
+export const EVENT_PROTOCOL = "keyln.events.v7";
+export const EVENT_PROTOCOLS: readonly string[] = [EVENT_PROTOCOL, EVENT_PROTOCOL_V6, EVENT_PROTOCOL_V5, EVENT_PROTOCOL_V4, EVENT_PROTOCOL_V3];
 export const MAX_EVENT_MESSAGE_BYTES = 1024;
 export interface StateEvent {
   type: "state";
@@ -346,7 +349,45 @@ export function parseApprovalAnswer(value: unknown): { id: string; decision: "al
   if (obj.decision !== "allow" && obj.decision !== "deny") throw new Fault("INVALID_INPUT", "Choose allow or deny.");
   return { id: requestId(obj.id), decision: obj.decision };
 }
-export type HostEvent = StateEvent | ExecutionEvent | RunningAppsEvent | ApprovalsEvent;
+// T130 (ADR-114): "the AI tool finished its turn" reminders. Plain text only (the page uses textContent). The device sees the app's display name and nothing else about it:
+// the bundle id and every path stay on the Host.
+export const MAX_REMINDERS = 16, MAX_REMINDER_SUMMARY = 200;
+// T130 addendum: kind "question" (v7 only) means the tool is waiting for an answer to its question on the Mac; the summary is then the first question. No kind is a finished turn.
+export interface ReminderItem { id: string; source: (typeof APPROVAL_SOURCES)[number]; kind?: "question"; project: string; summary: string; app?: { name: string }; createdAt: number; expiresAt: number }
+export function parseReminderItem(value: unknown): ReminderItem {
+  const obj = record(value);
+  exact(obj, ["id", "source", "project", "summary", "createdAt", "expiresAt", ...(Object.hasOwn(obj, "app") ? ["app"] : []), ...(Object.hasOwn(obj, "kind") ? ["kind"] : [])]);
+  if (Object.hasOwn(obj, "kind") && obj.kind !== "question") throw new Fault("INVALID_INPUT", "Invalid reminder kind.");
+  if (!APPROVAL_SOURCES.includes(obj.source as never) || !Number.isSafeInteger(obj.createdAt) || !Number.isSafeInteger(obj.expiresAt) || (obj.createdAt as number) < 0 || (obj.expiresAt as number) <= (obj.createdAt as number))
+    throw new Fault("INVALID_INPUT", "Invalid reminder.");
+  const project = approvalText(obj.project, 200, "project");
+  if (!project.trim()) throw new Fault("INVALID_INPUT", "Invalid reminder project.");
+  let app: ReminderItem["app"];
+  if (Object.hasOwn(obj, "app")) {
+    const name = approvalText(exact(obj.app, ["name"]).name, 80, "app name");
+    if (!name.trim()) throw new Fault("INVALID_INPUT", "Invalid reminder app.");
+    app = { name };
+  }
+  return { id: requestId(obj.id), source: obj.source as ReminderItem["source"], ...(obj.kind === "question" ? { kind: "question" as const } : {}), project, summary: approvalText(obj.summary, MAX_REMINDER_SUMMARY, "summary"),
+    ...(app ? { app } : {}), createdAt: obj.createdAt as number, expiresAt: obj.expiresAt as number };
+}
+export function parseReminders(value: unknown): ReminderItem[] {
+  if (!Array.isArray(value) || value.length > MAX_REMINDERS) throw new Fault("INVALID_INPUT", `Use at most ${MAX_REMINDERS} reminders.`);
+  const items = value.map(parseReminderItem);
+  if (new Set(items.map(item => item.id)).size !== items.length) throw new Fault("INVALID_INPUT", "Reminders must be distinct.");
+  return items;
+}
+export interface RemindersEvent { type: "reminders"; version: 2; instanceId: string; sequence: number; reminders: ReminderItem[] }
+export function parseRemindersEvent(value: unknown): RemindersEvent {
+  const obj = exact(value, ["type", "version", "instanceId", "sequence", "reminders"]);
+  if (obj.type !== "reminders") throw new Fault("INVALID_INPUT", "Unsupported event type.");
+  return { type: "reminders", ...eventHeader(obj), reminders: parseReminders(obj.reminders) };
+}
+/** The body of /api/reminders/jump and /api/reminders/dismiss: only the reminder's id. */
+export function parseReminderRef(value: unknown): { id: string } {
+  return { id: requestId(exact(value, ["id"]).id) };
+}
+export type HostEvent = StateEvent | ExecutionEvent | RunningAppsEvent | ApprovalsEvent | RemindersEvent;
 function eventHeader(obj: Record<string, unknown>): Pick<HostEvent, "version" | "instanceId" | "sequence"> {
   if (obj.version !== 2 || !Number.isSafeInteger(obj.sequence) || (obj.sequence as number) < 1)
     throw new Fault("INVALID_INPUT", "Unsupported event version or sequence.");
@@ -380,6 +421,7 @@ export function parseHostEvent(value: unknown): HostEvent {
   if (record(value).type === "state") return parseStateEvent(value);
   if (record(value).type === "running-apps") return parseRunningAppsEvent(value);
   if (record(value).type === "approvals") return parseApprovalsEvent(value);
+  if (record(value).type === "reminders") return parseRemindersEvent(value);
   const obj = exact(value, ["type", "version", "instanceId", "sequence", "execution"]);
   if (obj.type !== "execution") throw new Fault("INVALID_INPUT", "Unsupported event type.");
   return { type: "execution", ...eventHeader(obj), execution: parseExecution(obj.execution) };

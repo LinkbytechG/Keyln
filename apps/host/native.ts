@@ -76,3 +76,9 @@ export const nativeAdapter: Adapter & {runTargeted(action:Extract<BasicAction,{t
     return { ok: result.ok, code: result.code, message: result.message.slice(0, 300), ...(result.code === "WINDOW_FOCUS_UNCONFIRMED" ? {unknown: true} : {}) };
   },
 };
+
+// T130 (ADR-114): brings an app that is already running to the front (the same helper call as an "Open app" key). Used by a reminder's Jump; outside the action scheduler.
+export async function nativeActivate(id: string): Promise<void> {
+  const result = await nativeAdapter.run({ type: "app.open", appId: appId(id) }, AbortSignal.timeout(8000));
+  if (!result.ok) throw new Fault("JUMP_FAILED", "The Mac could not bring that app to the front.", 503);
+}

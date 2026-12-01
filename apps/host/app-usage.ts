@@ -26,6 +26,8 @@ export class AppUsage {
   private status: AppRecent["status"] = "starting";
   private failures = 0;
   private last = "";
+  // T130 (ADR-114): the app the Mac last reported as frontmost, whether or not it is an installed app Keyln lists. The helper prints it once when it starts.
+  private front: string | undefined;
   private readonly now: () => number;
   private readonly log: (message: string) => void;
   constructor(dir: string, apps: readonly AppInfo[], private options: Options = {}) {
@@ -54,6 +56,8 @@ export class AppUsage {
     return { status: this.status, appIds: [...this.entries.values()].sort((a, b) => b.order - a.order).map(entry => entry.appId),
       ...(this.status !== "observing" ? { message: "Mac app usage observation is unavailable. Saved usage is shown; unrecorded apps use name order." } : !this.persistent ? { message: "Mac app usage is observed but could not be saved. It may not survive a Host restart." } : {}) };
   }
+  /** T130: the bundle id of the frontmost Mac app, only while the observer is running; undefined when it is not (callers then treat the front app as unknown). */
+  frontmost(): string | undefined { return this.status === "observing" ? this.front : undefined; }
   private recordActivation(id: string) {
     if (!this.known.has(id) || id === this.last) return;
     this.last = id;
@@ -71,7 +75,7 @@ export class AppUsage {
   start() { if (this.started || this.stopping) return; this.started = true; this.launch(); }
   private launch() {
     if (this.stopping) return;
-    this.status = "starting";
+    this.status = "starting"; this.front = undefined;
     let child: ChildProcess;
     try { child = this.options.child?.() ?? spawn(helperPath(import.meta.url), ["observe-app-activation"], { stdio: ["ignore", "pipe", "pipe"] }); }
     catch { this.failed(); return; }
@@ -94,7 +98,7 @@ export class AppUsage {
         try {
           const obj = record(JSON.parse(line));
           if (obj.type === "ready") { exact(obj, ["type"]); this.status = "observing"; readyAt ??= this.now(); clearTimeout(startup); }
-          else { exact(obj, ["type", "appId"]); if (obj.type !== "activated" || this.status !== "observing") throw Error("Invalid activation."); this.recordActivation(appId(obj.appId)); }
+          else { exact(obj, ["type", "appId"]); if (obj.type !== "activated" || this.status !== "observing") throw Error("Invalid activation."); const id = appId(obj.appId); this.front = id; this.recordActivation(id); }
         } catch { reject(); return; }
       }
       if (Buffer.byteLength(buffer) > MAX_LINE) reject();

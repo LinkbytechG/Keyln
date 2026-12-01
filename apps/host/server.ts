@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { appId, exact, Fault, ICON_SETS, iconId, iconQuery, iconScope, iconSet, MAX_CONFIG_BYTES, parseApprovalAnswer, parseTrigger, parseWindows, parseAppRecent, record, requestId, type Action, type AppInfo, type AppRecent, type WindowInfo } from "../../packages/contracts/index.js";
+import { appId, exact, Fault, ICON_SETS, iconId, iconQuery, iconScope, iconSet, MAX_CONFIG_BYTES, parseApprovalAnswer, parseReminderRef, parseTrigger, parseWindows, parseAppRecent, record, requestId, type Action, type AppInfo, type AppRecent, type WindowInfo } from "../../packages/contracts/index.js";
 import { Auth, SESSION_MS } from "./auth.js";
 import { ConfigStore, configurationFile } from "./store.js";
 import { Scheduler } from "./scheduler.js";
@@ -17,6 +17,7 @@ import type { DeviceAssignments } from "./device-assignments.js";
 import { AppIcons, appIconIds, MAX_ICON_REPLY_BYTES } from "./app-icons.js";
 import { IconSearch, MAX_LIBRARY_REPLY_BYTES, MAX_SEARCH_REPLY_BYTES, type IconLibrary, type IconSource } from "./icon-library.js";
 import type { Approvals } from "./approvals.js";
+import type { Reminders } from "./reminders.js";
 import { APPROVAL_TOOLS, type ApprovalHooks, type ApprovalTool } from "./approval-hooks.js";
 import { parseSubscriptionProviders } from "../../packages/contracts/subscription.js";
 import type { SubscriptionUsage } from "./subscriptions.js";
@@ -48,6 +49,9 @@ interface Options {
   // T127 (ADR-111): the AI permission approvals waiting for a device, and the installer of the tools' hooks (Mac management only). Without them the Host offers neither.
   approvals?: Approvals;
   approvalHooks?: ApprovalHooks;
+  // T130 (ADR-114): the AI task-done reminders, and what a Jump does (bring the app with this bundle id to the front). Without them the Host offers no reminders.
+  reminders?: Reminders;
+  activateApp?: (appId: string) => Promise<void>;
 }
 const staticFiles = new Map([
   ["/", ["../../apps/web/index.html", "text/html; charset=utf-8"]],
@@ -110,6 +114,7 @@ const staticFiles = new Map([
   ["/packages/contracts/fx-rates.js", ["../../packages/contracts/fx-rates.js", "text/javascript; charset=utf-8"]],
   ["/packages/contracts/subscription.js", ["../../packages/contracts/subscription.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/approvals.js", ["../../apps/web/approvals.js", "text/javascript; charset=utf-8"]],
+  ["/apps/web/reminders.js", ["../../apps/web/reminders.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/mac-dock.js", ["../../apps/web/mac-dock.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/full-screen.js", ["../../apps/web/full-screen.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/zones.js", ["../../apps/web/zones.js", "text/javascript; charset=utf-8"]],
@@ -344,6 +349,21 @@ export function createHost(options: Options) {
           if (!options.approvals) throw new Fault("APPROVAL_GONE", "This request was already answered, withdrawn or expired.", 409);
           json(res, 200, { outcome: options.approvals.answer(answer.id, answer.decision, device!.id) }); break;
         }
+        case "/api/reminders/jump": {
+          // T130 (ADR-114): bring the app a reminder came from to the front. The device sends only the reminder's id; the bundle id comes from the Host's own table, so a device can never
+          // name an app to open. No scheduler lock: it does not touch the action lock or the history.
+          const { id } = parseReminderRef(input), reminders = options.reminders;
+          if (!reminders) throw new Fault("REMINDER_GONE", "This reminder was already closed or expired.", 409);
+          const target = reminders.target(id);
+          if (!options.activateApp) throw new Fault("JUMP_UNAVAILABLE", "This Host cannot bring apps to the front.", 503);
+          try { await options.activateApp(target); } catch (error) { throw error instanceof Fault ? error : new Fault("JUMP_FAILED", "The Mac could not bring that app to the front.", 503); }
+          reminders.take(id); json(res, 200, { ok: true }); break;
+        }
+        case "/api/reminders/dismiss": {
+          const { id } = parseReminderRef(input);
+          if (!options.reminders) throw new Fault("REMINDER_GONE", "This reminder was already closed or expired.", 409);
+          options.reminders.dismiss(id); json(res, 200, { ok: true }); break;
+        }
         case "/api/dock/activate": {
           // T115: the Dock can only bring an app that is running right now to the front (the app.open path); it cannot launch or run anything else.
           const obj = exact(input, ["requestId", "appId"]), id = requestId(obj.requestId), target = appId(obj.appId), layout = layoutOf(device!.id);
@@ -451,13 +471,14 @@ export function createHost(options: Options) {
   server.keepAliveTimeout = 5000; server.maxConnections = 32; server.maxRequestsPerSocket = 100;
   const events = attachEvents(server, { origin, auth, available: () => store.available, snapshot: deviceId => ({ instanceId, revision: store.available ? store.revision : 0, layoutRevision: store.available ? store.layoutRevision(layoutOf(deviceId)) : 0, busy: scheduler.busy }), heartbeatMs: options.eventHeartbeatMs,onDisconnect:id=>confirmations.cancel(id),
     dock: { enabled: deviceId => store.available && store.dock(layoutOf(deviceId)), snapshot: runningNow, debounceMs: options.dockDebounceMs },
-    approvals: options.approvals ? () => options.approvals!.list() : undefined });
+    approvals: options.approvals ? () => options.approvals!.list() : undefined, reminders: options.reminders ? () => options.reminders!.list() : undefined });
   options.approvals?.bind(() => store.available && events.approvalViewers() > 0);
   const unwatchApprovals = options.approvals?.onChange(() => events.approvals());
+  const unwatchReminders = options.reminders?.onChange(() => events.reminders());
   const unwatchRunning = options.runningApps?.onChange(() => events.runningApps());
   syncRunning();
   const unsubscribe = scheduler.onChange((deviceId, execution) => { events.publish(); events.execution(deviceId, execution); });
-  function stopEvents() { unsubscribe(); unwatchRunning?.(); unwatchApprovals?.(); events.stop(); options.admin?.clear();confirmations.clear(); }
+  function stopEvents() { unsubscribe(); unwatchRunning?.(); unwatchApprovals?.(); unwatchReminders?.(); events.stop(); options.admin?.clear();confirmations.clear(); }
   server.once("close", stopEvents);
   return Object.assign(server, { stopEvents });
 }

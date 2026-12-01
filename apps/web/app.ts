@@ -27,6 +27,7 @@ import { createRuntime, registerSystemWidgets } from "./widgets/system.js";
 import { createZones, dockReserve, dockStrip, planZones, safeInsets, type Insets } from "./zones.js";
 import { createMacDock } from "./mac-dock.js";
 import { createApprovals } from "./approvals.js";
+import { createReminders } from "./reminders.js";
 import { createSubscriptionClient } from "./subscription-client.js";
 import { createFxClient } from "./fx-client.js";
 import { isSubscriptionKind, subscriptionProvider, type SubscriptionProvider } from "../../packages/contracts/subscription.js";
@@ -225,6 +226,8 @@ const macDock = createMacDock({ host: el("mac-dock"), call: plainCall, layout: (
   failed: message => queueMicrotask(() => { if (!pending && !unknown && !sending) { result("rejected", "Mac Dock", message); render(); } }) });
 // T127 (ADR-111): AI permission approvals. The card is modal, so the keys behind it (and the confirmation card, if one is open) are inert while it shows; it takes no part in the action lock.
 const approvalsCard = createApprovals({ host: el("approval-card"), toast: el("approval-toast"), call: plainCall, lock: () => syncShellLock() });
+// T130 (ADR-114): AI task-done reminders. A light card at the top that locks nothing; the approval card (modal) stays above it.
+const remindersCard = createReminders({ host: el("reminder-card"), call: plainCall });
 function syncShellLock() { const approving = approvalsCard.open; el("shell").inert = approving || !el("risk-confirm").hidden; el("risk-confirm").inert = approving; }
 // T83 (ADR-078): the toolbar of Edit floats, moves by its grip, collapses to an icon and remembers its place on this device.
 const editBar = createEditBar({ bar: el("edit-toolbar"), row: el("edit-float-row"), grip: el("edit-grip"), chip: el("edit-chip"), collapse: el("edit-collapse") });
@@ -717,7 +720,7 @@ function disconnectEvents() {
   cancelRisk();
   connectionEpoch++;
   cancelSync();
-  eventsReady = false; latestState = undefined; macDock.disconnected(); approvalsCard.clear();
+  eventsReady = false; latestState = undefined; macDock.disconnected(); approvalsCard.clear(); remindersCard.clear();
   clearTimeout(eventTimer);
   const socket = eventSocket; eventSocket = undefined;
   socket?.close();
@@ -758,6 +761,9 @@ function connectEvents() {
       } else if (event.type === "approvals") {
         if (!eventsReady) throw new Error("State must precede approvals.");
         if (connected && !eventsFailed) approvalsCard.apply(event.approvals);
+      } else if (event.type === "reminders") {
+        if (!eventsReady) throw new Error("State must precede reminders.");
+        if (connected && !eventsFailed) remindersCard.apply(event.reminders);
       } else {
         if (!eventsReady) throw new Error("State must precede execution events.");
         if (connected && !eventsFailed) { showExecution(event.execution); macDock.execution(event.execution); }
@@ -770,7 +776,7 @@ function connectEvents() {
     cancelRisk();
     connectionEpoch++;
     cancelSync();
-    clearTimeout(eventTimer); eventSocket = undefined; eventsFailed = true; eventsReady = false; latestState = undefined; connected = false; macDock.disconnected(); approvalsCard.clear();
+    clearTimeout(eventTimer); eventSocket = undefined; eventsFailed = true; eventsReady = false; latestState = undefined; connected = false; macDock.disconnected(); approvalsCard.clear(); remindersCard.clear();
     if (event.code === 4001) {
       paired = false;
       reconnect.stop();

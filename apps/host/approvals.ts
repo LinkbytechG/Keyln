@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { Fault, MAX_APPROVAL_DETAIL, MAX_APPROVALS, type ApprovalItem } from "../../packages/contracts/index.js";
+import { Fault, MAX_APPROVAL_DETAIL, MAX_APPROVALS, MAX_REMINDER_SUMMARY, type ApprovalItem } from "../../packages/contracts/index.js";
 
 // T127 (ADR-111): AI permission approvals. Requests come from a tool's PermissionRequest hook (over the private approval socket), wait here in memory for a paired
 // device to answer, and end as exactly one outcome. Only an explicit device "allow" for that request ever becomes an allow; every other ending leaves the tool's own prompt.
 export const APPROVAL_TIMEOUT_MS = 120_000;
 export type ApprovalSource = ApprovalItem["source"];
-export type ApprovalOutcome = "allowed" | "denied" | "timeout" | "withdrawn" | "no-device" | "skipped" | "cancelled";
+export type ApprovalOutcome = "allowed" | "denied" | "timeout" | "withdrawn" | "no-device" | "skipped" | "cancelled" | "auto-review";
 export interface ApprovalRequest { source: ApprovalSource; session: string; tool: string; project: string; title: string; detail: string }
 export interface ApprovalHandle { id: string | undefined; outcome: Promise<ApprovalOutcome>; cancel(): void }
 interface Entry { item: ApprovalItem; session: string; tool: string; startedAt: number; settle: (outcome: ApprovalOutcome, deviceId?: string) => void }
@@ -35,6 +35,8 @@ export class Approvals {
   }
   /** A request that was not shown (unsupported tool, unusable input): logged only. */
   skipped(source: ApprovalSource, tool: string): void { this.record(source, tool, "skipped", this.now()); }
+  /** A Codex request left to Codex's own auto-review: logged only. */
+  autoReview(source: ApprovalSource, tool: string): void { this.record(source, tool, "auto-review", this.now()); }
   submit(request: ApprovalRequest): ApprovalHandle {
     const startedAt = this.now();
     const end = (outcome: ApprovalOutcome): ApprovalHandle => { this.record(request.source, request.tool, outcome, startedAt); return { id: undefined, outcome: Promise.resolve(outcome), cancel() { /* nothing is pending */ } }; };
@@ -132,14 +134,35 @@ export function parsePermission(source: ApprovalSource, body: unknown): Approval
   if (body.tool_input !== undefined && !isObject(body.tool_input)) return undefined;
   return { source, session, tool, project: projectName(body.cwd), title: plain(toolTitle(tool)).slice(0, 200), detail: toolDetail(tool, body.tool_input ?? {}) };
 }
-/** What a "continued" hook says: the tool call went on (PostToolUse) or the turn ended or restarted (Stop, UserPromptSubmit). */
-export function parseContinued(body: unknown): { event: "PostToolUse"; session: string; title: string; detail: string } | { event: "Stop" | "UserPromptSubmit"; session: string } | undefined {
+/**
+ * T130 addendum (ADR-114): Claude Code's question tool (AskUserQuestion) is never answered from a device, but it becomes a notice: the session, the project and the first
+ * question as one plain line (at most 200 characters). Undefined for anything else. Only the question text is read, never the options.
+ */
+export function parseQuestion(body: unknown): { session: string; project: string; summary: string } | undefined {
+  if (!isObject(body) || body.tool_name !== "AskUserQuestion") return undefined;
+  const session = text(body.session_id, 256);
+  if (!session) return undefined;
+  const questions = isObject(body.tool_input) && Array.isArray(body.tool_input.questions) ? body.tool_input.questions : [];
+  const first = questions.find(isObject) as Record<string, unknown> | undefined;
+  return { session, project: projectName(body.cwd), summary: replySummary(first?.question) };
+}
+/** T130 (ADR-114): the first non-empty line of the tool's last reply as plain text, at most 200 characters ("" when there is none). */
+export function replySummary(message: unknown): string {
+  if (typeof message !== "string") return "";
+  const line = plain(message).split("\n").map(part => part.replace(/\s+/g, " ").trim()).find(part => part.length > 0) ?? "";
+  if (line.length <= MAX_REMINDER_SUMMARY) return line;
+  const cut = line.slice(0, MAX_REMINDER_SUMMARY - 1), last = cut.charCodeAt(cut.length - 1);
+  return (last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut) + "…"; // never end on half of a surrogate pair
+}
+/** What a "continued" hook says: the tool call went on (PostToolUse) or the turn ended or restarted (Stop, UserPromptSubmit). A Stop also carries what a reminder shows. */
+export function parseContinued(body: unknown): { event: "PostToolUse"; session: string; tool: string; title: string; detail: string } | { event: "Stop"; session: string; project: string; summary: string } | { event: "UserPromptSubmit"; session: string } | undefined {
   if (!isObject(body)) return undefined;
   const session = text(body.session_id, 256);
   if (!session) return undefined;
-  if (body.hook_event_name === "Stop" || body.hook_event_name === "UserPromptSubmit") return { event: body.hook_event_name, session };
+  if (body.hook_event_name === "Stop") return { event: "Stop", session, project: projectName(body.cwd), summary: replySummary(body.last_assistant_message) };
+  if (body.hook_event_name === "UserPromptSubmit") return { event: "UserPromptSubmit", session };
   if (body.hook_event_name !== "PostToolUse") return undefined;
   const tool = text(body.tool_name, 200);
   if (!tool || /[\x00-\x1f\x7f]/.test(tool) || (body.tool_input !== undefined && !isObject(body.tool_input))) return undefined;
-  return { event: "PostToolUse", session, title: plain(toolTitle(tool)).slice(0, 200), detail: toolDetail(tool, body.tool_input ?? {}) };
+  return { event: "PostToolUse", session, tool, title: plain(toolTitle(tool)).slice(0, 200), detail: toolDetail(tool, body.tool_input ?? {}) };
 }

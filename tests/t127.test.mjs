@@ -15,7 +15,7 @@ import {LocalAdmin} from '../dist/apps/host/admin.js';
 import {Scheduler} from '../dist/apps/host/scheduler.js';
 import {createHost} from '../dist/apps/host/server.js';
 import {Approvals,parsePermission,parseContinued,toolTitle,toolDetail,projectName} from '../dist/apps/host/approvals.js';
-import {approvalSocket,approvalPath} from '../dist/apps/host/approval-socket.js';
+import {approvalSocket,approvalPath,codexReviewer} from '../dist/apps/host/approval-socket.js';
 import {ApprovalHooks,hookCommands,shellQuote} from '../dist/apps/host/approval-hooks.js';
 import {createApprovals,ARMING_MS} from '../dist/apps/web/approvals.js';
 import {installDom} from './helpers/widget-dom.mjs';
@@ -95,6 +95,31 @@ test('T127 socket: only the four POST routes with JSON exist; the body is bounde
   f.approvals.answer(item.id,'deny','d');await long;
 });
 
+test('T127 Codex auto-review: the last approvals_reviewer in the transcript decides; unknown keeps the card',async t=>{
+  const dir=temporary(t),line=r=>JSON.stringify({type:'turn_context',payload:{approval_policy:'on-request',approvals_reviewer:r}})+'\n';
+  const file=(name,text)=>{const p=join(dir,name);writeFileSync(p,text);return p;};
+  assert.equal(await codexReviewer(file('a.jsonl',line('user')+line('auto_review')+'{"type":"response_item"}\n')),'auto_review');
+  assert.equal(await codexReviewer(file('b.jsonl',line('auto_review')+line('user'))),'user');
+  assert.equal(await codexReviewer(file('c.jsonl','{"approvals_reviewer" : "auto_review"}\n')),'auto_review','spaces in the JSON are fine');
+  // Far from the end, and straddling a 256 KiB read boundary.
+  const filler='x'.repeat(1000)+'\n';
+  assert.equal(await codexReviewer(file('far.jsonl',line('auto_review')+filler.repeat(3000))),'auto_review');
+  assert.ok(line('auto_review').length>50);
+  for(let shift=0;shift<45;shift+=4){const tail='\n'+'z'.repeat(262144-10-shift);const p=file(`edge${shift}.jsonl`,line('user')+filler.repeat(400)+line('auto_review')+tail);assert.equal(await codexReviewer(p),'auto_review',`shift ${shift}`);}
+  // Unusable: none found, not a string, relative, not .jsonl, missing, a folder, a FIFO.
+  mkdirSync(join(dir,'folder.jsonl'));execFileSync('mkfifo',[join(dir,'pipe.jsonl')]);
+  for(const p of [file('none.jsonl','{"type":"x"}\n'),file('empty.jsonl',''),null,undefined,7,'relative/x.jsonl',file('t.txt',line('auto_review')),join(dir,'missing.jsonl'),join(dir,'folder.jsonl'),join(dir,'pipe.jsonl')])assert.equal(await codexReviewer(p),undefined,String(p));
+  // Through the socket: auto-review answers 204 at once and logs only the outcome; "user" or unknown shows the card; Claude Code never reads it.
+  const f=await socketFixture(t);
+  const auto=file('auto.jsonl',line('auto_review')),user=file('user.jsonl',line('auto_review')+line('user'));
+  const r=await f.hook('codex/permission',perm({transcript_path:auto}));assert.equal(r.status,204);assert.equal(r.body,'');assert.equal(f.approvals.list().length,0);
+  assert.deepEqual(f.logs.map(l=>l.outcome),['auto-review']);assert.equal(f.logs[0].source,'Codex');assert.equal(f.logs[0].tool,'Bash');assert.doesNotMatch(JSON.stringify(f.logs),/secret|rm -rf|Users|jsonl/);
+  for(const extra of [{transcript_path:user},{transcript_path:null},{},{transcript_path:join(dir,'missing.jsonl')}]){
+    const reply=f.hook('codex/permission',perm(extra));await pendingCount(f,1);f.approvals.answer(f.approvals.list()[0].id,'allow','d');assert.equal((await reply).body,ALLOW,JSON.stringify(extra));
+  }
+  const claude=f.hook('claude/permission',perm({transcript_path:auto}));await pendingCount(f,1);f.approvals.answer(f.approvals.list()[0].id,'deny','d');assert.equal((await claude).body,DENY);
+});
+
 test('T127 socket: PostToolUse, Stop and UserPromptSubmit withdraw only what they should',async t=>{
   const f=await socketFixture(t);
   const open=(route,body)=>{const reply=f.hook(route,body);return reply;};
@@ -156,7 +181,7 @@ test('T127 titles, details and project names are plain text and bounded',()=>{
   assert.equal(projectName('/Users/me/My App/'),'My App');assert.equal(projectName('/'),'this Mac');assert.equal(projectName(undefined),'this Mac');assert.equal(projectName('x'.repeat(500)).length,100);
   assert.equal(parsePermission('Codex',{session_id:'s',tool_name:'AskUserQuestion',tool_input:{}}),undefined);
   assert.equal(parsePermission('Codex',{session_id:'s',tool_name:'Bash'}).detail,'{}');
-  assert.deepEqual(parseContinued({session_id:'s',hook_event_name:'Stop'}),{event:'Stop',session:'s'});assert.equal(parseContinued({session_id:'s',hook_event_name:'Other'}),undefined);
+  assert.deepEqual(parseContinued({session_id:'s',hook_event_name:'Stop'}),{event:'Stop',session:'s',project:'this Mac',summary:''});assert.deepEqual(parseContinued({session_id:'s',hook_event_name:'UserPromptSubmit'}),{event:'UserPromptSubmit',session:'s'});assert.equal(parseContinued({session_id:'s',hook_event_name:'Other'}),undefined);
 });
 
 test('T127 contracts: approvals are strict, bounded and the v5 event is distinct',()=>{
@@ -167,7 +192,7 @@ test('T127 contracts: approvals are strict, bounded and the v5 event is distinct
   assert.deepEqual(C.parseApprovals([]),[]);assert.throws(()=>C.parseApprovals(Array.from({length:33},item)));assert.throws(()=>C.parseApprovals([ok,ok]));
   const event={type:'approvals',version:2,instanceId:randomUUID(),sequence:2,approvals:[ok]};assert.deepEqual(C.parseHostEvent(event),event);
   assert.throws(()=>C.parseHostEvent({...event,extra:1}));assert.throws(()=>C.parseHostEvent({...event,approvals:'x'}));
-  assert.equal(C.EVENT_PROTOCOL,'keyln.events.v5');assert.deepEqual([...C.EVENT_PROTOCOLS],['keyln.events.v5','keyln.events.v4','keyln.events.v3']);
+  assert.equal(C.EVENT_PROTOCOL_V5,'keyln.events.v5');assert.deepEqual([...C.EVENT_PROTOCOLS],['keyln.events.v7','keyln.events.v6','keyln.events.v5','keyln.events.v4','keyln.events.v3']);
   const id=randomUUID();assert.deepEqual(C.parseApprovalAnswer({id,decision:'allow'}),{id,decision:'allow'});
   for(const bad of [{id,decision:'always'},{id},{decision:'allow'},{id:'x',decision:'deny'},{id,decision:'deny',extra:1}])assert.throws(()=>C.parseApprovalAnswer(bad));
 });
@@ -269,8 +294,8 @@ const ours=(tool,file,sock=fakeSocket)=>JSON.stringify(file).includes(sock.repla
 
 test('T127 hook commands quote the socket path for sh and fix the timeouts',()=>{
   const {permission,continued}=hookCommands('claude',fakeSocket);
-  assert.equal(permission,`curl -sf --unix-socket '${fakeSocket}' --max-time 140 -X POST -H 'Content-Type: application/json' --data-binary @- http://keyln/hooks/claude/permission || true`);
-  assert.equal(continued,`curl -sf --unix-socket '${fakeSocket}' --max-time 3 -X POST -H 'Content-Type: application/json' --data-binary @- http://keyln/hooks/claude/continued || true`);
+  assert.equal(permission,`curl -sf --unix-socket '${fakeSocket}' --max-time 140 -X POST -H 'Content-Type: application/json' -H "X-Keyln-Pid: $PPID" --data-binary @- http://keyln/hooks/claude/permission || true`);
+  assert.equal(continued,`curl -sf --unix-socket '${fakeSocket}' --max-time 3 -X POST -H 'Content-Type: application/json' -H "X-Keyln-Pid: $PPID" --data-binary @- http://keyln/hooks/claude/continued || true`);
   assert.equal(shellQuote("a b'c"),"'a b'\\''c'");assert.match(hookCommands('codex',"/tmp/it's here/approval.sock").permission,/--unix-socket '\/tmp\/it'\\''s here\/approval\.sock'/);
 });
 

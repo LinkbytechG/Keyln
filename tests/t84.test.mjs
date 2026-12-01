@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import {createAppIconLoader,createIndexedDbStore,loadAppIcon} from '../dist/apps/web/app-icons.js';
 import {setKeyIcon} from '../dist/apps/web/presentation.js';
 import {sortedLibraryApps} from '../dist/apps/web/library-apps.js';
 import {client,deferred} from './helpers/client-harness.mjs';
 import {fakeIndexedDB} from './helpers/fake-indexeddb.mjs';
 
-// T84 (ADR-079): Library > App is built and loaded on demand, and icons live on the device's disk (IndexedDB) until a refresh or a reconnect.
+// T84 (ADR-079): Library > App is built and loaded on demand, and icons live on the device's disk (IndexedDB) until the Host instance changes or a manual Refresh (T130).
 // These tests drive the production loader, presentation and Library code; IndexedDB and IntersectionObserver are controlled fakes.
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1EAAAAASUVORK5CYII=','base64');png.writeUInt32BE(128,16);png.writeUInt32BE(128,20);
 const small=Buffer.from(png);small.writeUInt32BE(64,16);small.writeUInt32BE(64,20);
@@ -59,20 +60,20 @@ test('T84 a batch times out after 6 seconds, not 3',()=>{
   const source=readFileSync(new URL('../apps/web/app-icons.ts',import.meta.url),'utf8');
   assert.match(source,/BATCH_TIMEOUT_MS = 6000/);assert.doesNotMatch(source,/3000/);
 });
-test('T84 loaded icons are written to IndexedDB; memory keeps 64 and the rest is read back from disk without asking the Mac',async t=>{
+test('T84 loaded icons are written to IndexedDB; memory keeps 200 (T130) and the rest is read back from disk without asking the Mac',async t=>{
   const idb=fakeIndexedDB();globalThis.indexedDB=idb;t.after(()=>{delete globalThis.indexedDB;});
   const calls=[];
   const load=createAppIconLoader(async(_url,options)=>{const batch=ids(options);calls.push(batch);return ok(batch);},()=>0,createIndexedDbStore());
-  const names=Array.from({length:70},(_,i)=>'t84.disk'+i);
+  const names=Array.from({length:206},(_,i)=>'t84.disk'+i);
   assert.ok((await Promise.all(names.map(id=>load(id)))).every(Boolean));await settle();
-  assert.equal(calls.length,5);assert.equal(idb.records().size,70,'every validated icon was stored');
+  assert.equal(calls.length,13);assert.equal(idb.records().size,206,'every validated icon was stored');
   assert.deepEqual([...idb.databases.keys()],['keyln-app-icons']);
   assert.ok(idb.records().get('t84.disk0') instanceof Uint8Array&&idb.records().get('t84.disk0').length>30);
   const gets=()=>idb.log.filter(entry=>entry[0]==='get').length,beforeGets=gets();
   for(const id of names.slice(6))assert.ok(await load(id));
-  assert.equal(gets(),beforeGets,'the 64 most recent icons are served from memory');
+  assert.equal(gets(),beforeGets,'the 200 most recent icons are served from memory');
   const evicted=await load('t84.disk0');await settle();
-  assert.ok(evicted.startsWith(URL_PREFIX));assert.equal(calls.length,5,'an evicted icon is not asked of the Mac again');assert.ok(gets()>beforeGets,'it came back from IndexedDB');
+  assert.ok(evicted.startsWith(URL_PREFIX));assert.equal(calls.length,13,'an evicted icon is not asked of the Mac again');assert.ok(gets()>beforeGets,'it came back from IndexedDB');
 });
 test('T84 a corrupted or wrong-size stored entry is dropped and fetched again',async()=>{
   const store=memoryStore();let asked=0;
@@ -194,14 +195,32 @@ test('T84 tiles have no frame, border or background, a 56px icon, a 44px+ target
   assert.ok(375-20>=4*Number(grid[1]),'four columns fit a 375px phone');
   assert.ok(!/\.shelf-app-card[^{]*\{[^}]*#[0-9a-fA-F]{3,8}/.test(css.replace(/\/\*[^]*?\*\//g,'')),'theme tokens only');
 });
-test('T84 the reset happens on page load and after a restored connection, not on a routine sync',async t=>{
+test('T130 stored icons survive a page load and a reconnect to the same Host; a new Host instance or a manual Refresh empties them',async t=>{
+  const idb=fakeIndexedDB(),instanceId=randomUUID();
+  idb.databases.set('keyln-app-icons',new Map([['t84.kept',new Uint8Array(png)]]));
+  const f=await client(t,{indexedDB:idb,instanceId,localSeed:{'keyln.icon-host':instanceId}});await settle();
+  assert.equal(idb.records().size,1,'a page load from the same Host keeps the stored icons');
+  f.sockets[0].state();f.state={...f.state};await f.drain();await settle();
+  assert.equal(idb.records().size,1,'an ordinary state event does not clear');
+  f.sockets[0].close(1006);await f.fireTimer(1000);await f.until(()=>f.sockets.length===2);f.sockets[1].state();await f.drain();await settle();
+  assert.equal(idb.records().size,1,'a reconnect to the same Host keeps them');
+  assert.equal(f.local.get('keyln.icon-host'),instanceId);
+  f.el('refresh-confirm').emit('click');await settle();
+  assert.equal(f.reloads,1);assert.equal(f.local.has('keyln.icon-host'),false,'a manual Refresh forgets the Host, so the next load starts empty');
+});
+test('T130 a page load or reconnect that meets a different Host instance empties the stored icons once',async t=>{
+  const idb=fakeIndexedDB(),fresh=randomUUID();
+  idb.databases.set('keyln-app-icons',new Map([['t84.stale',new Uint8Array(png)]]));
+  const f=await client(t,{indexedDB:idb,instanceId:fresh,localSeed:{'keyln.icon-host':randomUUID()}});await settle();
+  assert.equal(idb.records().size,0,'icons of another Host run are dropped');
+  assert.equal(f.local.get('keyln.icon-host'),fresh);
+  idb.records().set('t84.kept',new Uint8Array(png));
+  f.sockets[0].state();await f.drain();await settle();
+  assert.equal(idb.records().size,1,'the same instance does not clear again');
+});
+test('T130 with no remembered Host (first visit, cleared storage) the page starts empty',async t=>{
   const idb=fakeIndexedDB();
   idb.databases.set('keyln-app-icons',new Map([['t84.stale',new Uint8Array(png)]]));
   const f=await client(t,{indexedDB:idb});await settle();
-  assert.equal(idb.records().size,0,'a page load starts empty');
-  idb.records().set('t84.kept',new Uint8Array(png));
-  f.sockets[0].state();f.state={...f.state};await f.drain();await settle();
-  assert.equal(idb.records().size,1,'an ordinary state event does not clear');
-  f.sockets[0].close(1006);await f.fireTimer(1000);await f.until(()=>f.sockets.length===2);await settle();
-  assert.equal(idb.records().size,0,'a reconnect clears the stored icons');
+  assert.equal(idb.records().size,0);assert.equal(f.local.get('keyln.icon-host'),f.state.instanceId);
 });

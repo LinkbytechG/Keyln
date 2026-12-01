@@ -125,7 +125,7 @@ test('client batches IDs, shares consumers, bounds requests/cache and validates 
  let failures=0;const failing=createAppIconLoader(async()=>{failures++;throw Error('offline');},()=>clock);
  assert.equal(await failing('test.missing'),null);assert.equal(await failing('test.missing'),null);assert.equal(failures,1);clock=30_000;await failing('test.missing');assert.equal(failures,2);
  let reads=0;const lru=createAppIconLoader(async(_url,options)=>{reads++;return reply(JSON.parse(options.body).appIds);});
- for(let i=0;i<65;i++)await lru('test.app'+i);await lru('test.app0');assert.equal(reads,66,'T84: memory keeps the 64 most recent icons (no disk here), so the oldest is asked again');await lru('test.app64');assert.equal(reads,66);
+ for(let i=0;i<201;i++)await lru('test.app'+i);await lru('test.app0');assert.equal(reads,202,'T130: memory keeps the 200 most recent icons (no disk here), so the oldest is asked again');await lru('test.app200');assert.equal(reads,202);
  for(const response of [new Response('<svg/>',{headers:{'content-type':'image/svg+xml'}}),new Response(Buffer.alloc(1_410_001),{headers:{'content-type':'application/json'}}),Response.json({icons:[{appId:'test.invalid',png:'not-png'}]}),Response.json({icons:[{appId:'test.other',png:png.toString('base64')}]}),Response.json({icons:[{appId:'test.invalid',code:'PATH /private/file'}]})]){
   assert.equal(await createAppIconLoader(async()=>response)('test.invalid'),null);
  }

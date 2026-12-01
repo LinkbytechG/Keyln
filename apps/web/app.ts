@@ -100,8 +100,17 @@ setActiveTheme(shownTheme); paintTheme(shownTheme);
 let resultView: Omit<ResultState, "unknown"> = { status: "ready", title: "Ready", line: READY_LINE, detail: "" };
 let eventSocket: WebSocket | undefined, eventTimer: ReturnType<typeof setTimeout> | undefined;
 let eventsFailed = false, eventsReady = false, hostInstanceId: string | undefined;
-// T84 (ADR-079): the icons kept on this device start empty on every page load and again after a lost connection is restored.
-let iconsStale = false; resetAppIcons();
+// T130 (ADR-079, revised): the icons kept on this device belong to one Host run. They survive page loads and reconnects (the page pauses
+// whenever it is hidden) and are emptied only when the Host instance differs from the one they were loaded from, or before a manual Refresh.
+const iconHostKey = "keyln.icon-host";
+let iconHost: string | undefined;
+try { iconHost = globalThis.localStorage?.getItem(iconHostKey) ?? undefined; } catch { iconHost = undefined; }
+function checkIconHost(instanceId: string) {
+  if (instanceId === iconHost) return;
+  iconHost = instanceId; resetAppIcons();
+  try { globalThis.localStorage?.setItem(iconHostKey, instanceId); } catch { /* Without storage the icons are emptied once per page load. */ }
+}
+function forgetIconHost() { iconHost = undefined; try { globalThis.localStorage?.removeItem(iconHostKey); } catch { /* the next load cannot match anyway */ } }
 let latestState: StateEvent | undefined, lastExecution: Execution | undefined;
 let connectionEpoch = 0;
 interface RiskIntent {id:string;button:Component;revision:number;epoch:number;token?:string;expiresAt?:number}
@@ -333,6 +342,8 @@ const reconnect = createReconnect({connect:()=>sync(true),changed:render,online:
 const pageRefresh = createPageRefresh({
   state: () => ({ dirty: editor.dirty, blocked: editor.refreshBlocked, pending: sending || busy || !!pending, online: networkOnline() }),
   discardDraft: () => editor.discardDraft(),
+  // A manual Refresh asks the Mac for every icon again (an app's icon may have changed); a browser reload of a discarded tab keeps them.
+  reload: () => { forgetIconHost(); location.reload(); },
   changed: () => paint({ refresh: refreshState() }),
 });
 const refreshState = () => ({ disabled: pageRefresh.disabled, blocked: editor.refreshBlocked });
@@ -706,7 +717,7 @@ function disconnectEvents() {
   cancelRisk();
   connectionEpoch++;
   cancelSync();
-  eventsReady = false; latestState = undefined; iconsStale = true; macDock.disconnected(); approvalsCard.clear();
+  eventsReady = false; latestState = undefined; macDock.disconnected(); approvalsCard.clear();
   clearTimeout(eventTimer);
   const socket = eventSocket; eventSocket = undefined;
   socket?.close();
@@ -737,7 +748,7 @@ function connectEvents() {
       if (event.type === "state") {
         if(riskIntent&&(event.busy||event.revision!==riskIntent.revision))cancelRisk("The Mac state changed. Review and confirm again.");
         const first = !eventsReady;
-        if (first && iconsStale) { iconsStale = false; resetAppIcons(); }
+        checkIconHost(event.instanceId);
         clearTimeout(eventTimer); latestState = event; eventsReady = true; busy = event.busy; reconnect.recovered(); render();
         if ((event.revision !== config?.revision || event.layoutRevision !== config?.layoutRevision) && !sending && !themeSaving) void sync();
         if (first && pending) void checkResult();
@@ -759,7 +770,7 @@ function connectEvents() {
     cancelRisk();
     connectionEpoch++;
     cancelSync();
-    clearTimeout(eventTimer); eventSocket = undefined; eventsFailed = true; eventsReady = false; latestState = undefined; connected = false; iconsStale = true; macDock.disconnected(); approvalsCard.clear();
+    clearTimeout(eventTimer); eventSocket = undefined; eventsFailed = true; eventsReady = false; latestState = undefined; connected = false; macDock.disconnected(); approvalsCard.clear();
     if (event.code === 4001) {
       paired = false;
       reconnect.stop();
@@ -803,7 +814,7 @@ async function sync(manual = false) {
     configurationUnavailable=false; paired = true; config = nextConfig;
     for (const id of feedback.keys()) if (!findComponent(config, id)) feedback.delete(id);
     busy = latestState !== previousState && latestState?.instanceId === state.instanceId ? latestState.busy : state.busy;
-    hostInstanceId = state.instanceId; connected = !eventsFailed;
+    hostInstanceId = state.instanceId; connected = !eventsFailed; checkIconHost(state.instanceId);
     editor.receive(config, apps, hostInstanceId, scripts,shortcuts);
     if (!pending && !unknown && (resultView.status === "ready" || manual && resultView.status === "rejected")) {
       if (manual) { resultButtonId = undefined; resultContext = ""; resultName = ""; }

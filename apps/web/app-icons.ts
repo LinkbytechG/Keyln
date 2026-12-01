@@ -7,7 +7,8 @@ export function appIconReference(button: Component): string | undefined {
   if (button.appearance?.glyph?.type === "app" || (button.icon === "app" && !button.appearance && !button.color)) return action.appId || undefined;
 }
 
-// T84 (ADR-079): validated icons are kept in IndexedDB on this device (cleared on page load and after a reconnect); memory holds a small recent set only.
+// T84 (ADR-079): validated icons are kept in IndexedDB on this device; memory holds a recent set only. T130: app.ts empties both only when the Host
+// instance changes or before a manual Refresh, so a page that was hidden for a while does not ask the Mac for every icon again.
 // Every IndexedDB call is wrapped: without it (private window, quota, blocked) the loader runs from memory and asks the Mac again.
 export interface IconStore {
   get(id: string): Promise<Uint8Array | undefined>; put(id: string, png: Uint8Array): Promise<void>;
@@ -46,7 +47,7 @@ function storedUrl(bytes: Uint8Array): string | undefined {
   try { if (bytes.length > 65_536) return; const size = imageDimensions(bytes, "image/png"); if (size.width === 128 && size.height === 128) return toDataUrl(bytes); } catch { /* corrupted */ }
 }
 class BusyError extends Error {}
-const MEMORY_ICONS = 64, BATCH_ICONS = 16, COOLDOWN_MS = 30_000, BUSY_RETRY_MS = 500, BATCH_TIMEOUT_MS = 6000, STORE_TIMEOUT_MS = 2000;
+const MEMORY_ICONS = 200, BATCH_ICONS = 16, COOLDOWN_MS = 30_000, BUSY_RETRY_MS = 500, BATCH_TIMEOUT_MS = 6000, STORE_TIMEOUT_MS = 2000;
 
 export function createAppIconLoader(request: typeof fetch = (url, init) => fetch(url, init), now = Date.now, store: IconStore | null = createIndexedDbStore()) {
   type User = { finish: (data: string | null) => void };
@@ -160,7 +161,7 @@ export function createAppIconLoader(request: typeof fetch = (url, init) => fetch
     });
     schedule(); return promise;
   }
-  // A refresh or a reconnect forgets everything: memory, cooldowns and the disk copy. Icons are asked for again as they are shown.
+  // A new Host instance or a manual Refresh forgets everything: memory, cooldowns and the disk copy. Icons are asked for again as they are shown.
   load.reset = () => { memory.clear(); failed.clear(); if (store) cleared = guard(() => store.clear(), undefined); };
   return load;
 }

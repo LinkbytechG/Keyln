@@ -110,5 +110,5 @@ test('T87 style: 36px tall (T97; it was 44px), pointer cursor, hover only where 
 test('T87 previews of the capsule are not buttons: the theme sketch draws spans, and the Library preview context cannot refresh or reconnect',()=>{
   const sketch=read('apps/web/theme-sketch.ts');
   assert.match(sketch,/document\.createElement\(interactive \? "button" : "span"\)/);assert.doesNotMatch(sketch,/widgets\/connection/);
-  assert.match(read('apps/web/library.ts'),/intents: \{ refresh\(\) \{\}, reconnect\(\) \{\}, setMode\(\) \{\} \}/);
+  assert.match(read('apps/web/library.ts'),/intents: \{ refresh\(\) \{\}, reconnect\(\) \{\}, setMode\(\) \{\}, fxHistory\(\) \{\} \}/);
 });

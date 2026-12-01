@@ -207,6 +207,14 @@
   </dialog>
   <div id="shelf-app-menu" class="edit-menu shelf-app-menu" role="menu" aria-label="App actions" hidden><button id="shelf-app-window-action" class="menu-item" type="button" role="menuitem">Activate window</button></div>
   <dialog id="shelf-windows" class="app-dialog shelf-windows" aria-labelledby="shelf-window-title"><header class="app-dialog-head"><h2 id="shelf-window-title">Windows</h2><button id="shelf-window-close" class="icon-close" type="button" aria-label="Close window picker"><span class="x-mark" aria-hidden="true"></span></button></header><p id="shelf-window-note" role="status" aria-live="polite"></p><button id="shelf-window-retry" class="quiet" type="button">Retry</button><div id="shelf-window-list" class="shelf-window-list" role="group" aria-label="App windows"></div></dialog>
+  <dialog id="fx-history" class="app-dialog fx-history" aria-labelledby="fx-history-title">
+    <header class="app-dialog-head"><div class="fx-history-titles"><h2 id="fx-history-title">Exchange-rate history</h2><p id="fx-history-names" class="fx-history-names"></p></div><button id="fx-history-close" class="icon-close" type="button" aria-label="Close exchange-rate history"><span class="x-mark" aria-hidden="true"></span></button></header>
+    <div id="fx-history-quotes" class="fx-hist-segs" role="group" aria-label="Currency" hidden></div>
+    <div id="fx-history-ranges" class="fx-hist-segs" role="group" aria-label="Range"></div>
+    <div id="fx-history-summary" class="fx-hist-summary"></div>
+    <div id="fx-history-chart" class="fx-hist-chart" role="slider" tabindex="0" aria-label="Daily rate history" hidden></div>
+    <div id="fx-history-state" class="fx-hist-state" role="status" aria-live="polite"><p id="fx-history-message"></p><button id="fx-history-retry" class="quiet" type="button" hidden>Retry</button></div>
+  </dialog>
   <dialog id="app-dialog" class="app-dialog" aria-labelledby="app-dialog-title">
     <header class="app-dialog-head"><h2 id="app-dialog-title">Choose a Mac app</h2><button id="app-dialog-close" class="icon-close" type="button" aria-label="Close app picker"><span class="x-mark" aria-hidden="true"></span></button></header>
     <div class="app-dialog-search"><input id="app-dialog-search" type="search" placeholder="Search Mac apps…" aria-label="Search Mac apps" autocomplete="off" spellcheck="false"></div>

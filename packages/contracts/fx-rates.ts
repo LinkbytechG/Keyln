@@ -132,3 +132,42 @@ export function parseFxReply(value: unknown): FxSnapshot[] {
   if (new Set(result.map(row => row.base)).size !== result.length) throw new Error("Duplicate base currency.");
   return result;
 }
+
+// T131 (ADR-115): the daily history behind the widget. Asked of the Host per placed pair; nothing here is saved in a layout.
+export const FX_HISTORY_RANGES = ["1M", "3M", "1Y", "5Y"] as const;
+export type FxRange = typeof FX_HISTORY_RANGES[number];
+export const FX_HISTORY_DEFAULT_RANGE: FxRange = "3M";
+export const FX_HISTORY_DAYS: Readonly<Record<FxRange, number>> = { "1M": 31, "3M": 92, "1Y": 366, "5Y": 1827 };
+export const FX_HISTORY_MAX_POINTS = 2000;
+export const isFxRange = (value: unknown): value is FxRange => typeof value === "string" && (FX_HISTORY_RANGES as readonly string[]).includes(value);
+export interface FxHistoryPoint { date: string; rate: number }
+export interface FxHistory { base: FxCode; quote: FxCode; range: FxRange; points: FxHistoryPoint[]; fetchedAt: number }
+export interface FxHistoryRequest { base: FxCode; quote: FxCode; range: FxRange }
+const exactKeys = (value: unknown, keys: readonly string[], what: string): Record<string, unknown> => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`Invalid ${what}.`);
+  const found = Object.keys(value);
+  if (found.length !== keys.length || !keys.every(key => found.includes(key))) throw new Error(`Invalid ${what}.`);
+  return value as Record<string, unknown>;
+};
+/** What the page asks for: exactly a base, a quote and a range. Throws a plain Error. */
+export function parseFxHistoryRequest(value: unknown): FxHistoryRequest {
+  const r = exactKeys(value, ["base", "quote", "range"], "history request");
+  if (!isFxCode(r.base) || !isFxCode(r.quote) || r.base === r.quote) throw new Error("Choose two different currencies from the list.");
+  if (!isFxRange(r.range)) throw new Error("Choose a range from the list.");
+  return { base: r.base, quote: r.quote, range: r.range };
+}
+/** What the Host answers with, read strictly: 1-2000 points, dates valid and strictly ascending, every rate finite and positive. */
+export function parseFxHistory(value: unknown): FxHistory {
+  const h = exactKeys(value, ["base", "quote", "range", "points", "fetchedAt"], "history");
+  if (!isFxCode(h.base) || !isFxCode(h.quote) || h.base === h.quote || !isFxRange(h.range)) throw new Error("Invalid history.");
+  if (typeof h.fetchedAt !== "number" || !Number.isFinite(h.fetchedAt)) throw new Error("Invalid history time.");
+  if (!Array.isArray(h.points) || h.points.length < 1 || h.points.length > FX_HISTORY_MAX_POINTS) throw new Error("Invalid history points.");
+  let last = "";
+  const points = h.points.map((raw): FxHistoryPoint => {
+    const p = exactKeys(raw, ["date", "rate"], "history point");
+    if (!isFxDate(p.date) || p.date <= last) throw new Error("Invalid history date.");
+    last = p.date;
+    return { date: p.date, rate: positive(p.rate) };
+  });
+  return { base: h.base, quote: h.quote, range: h.range, points, fetchedAt: h.fetchedAt };
+}

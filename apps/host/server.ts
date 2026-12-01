@@ -22,6 +22,8 @@ import { APPROVAL_TOOLS, type ApprovalHooks, type ApprovalTool } from "./approva
 import { parseSubscriptionProviders } from "../../packages/contracts/subscription.js";
 import type { SubscriptionUsage } from "./subscriptions.js";
 import type { FxRates } from "./fx-rates.js";
+import type { FxHistoryCache } from "./fx-history.js";
+import { parseFxHistoryRequest } from "../../packages/contracts/fx-rates.js";
 import type { RunningApps } from "./running-apps.js";
 
 interface Options {
@@ -43,6 +45,8 @@ interface Options {
   subscriptions?: Pick<SubscriptionUsage, "read">;
   // T128 (ADR-112): exchange rates for the FX widget. The Host fetches them itself (only while a layout holds an FX widget); this route only hands the cached values to a paired device.
   fx?: Pick<FxRates, "read">;
+  // T131 (ADR-115): the daily history of a pair a saved widget shows. Without it the route answers 503.
+  fxHistory?: Pick<FxHistoryCache, "get">;
   // T115 (ADR-099): the running Mac apps of the Dock bar. `wanted` starts or stops the observer; the Host asks for it only while some layout shows the Dock.
   runningApps?: Pick<RunningApps, "snapshot" | "onChange" | "wanted">;
   dockDebounceMs?: number;
@@ -109,6 +113,7 @@ const staticFiles = new Map([
   ["/apps/web/subscription-client.js", ["../../apps/web/subscription-client.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/widgets/fx-rates.js", ["../../apps/web/widgets/fx-rates.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/fx-client.js", ["../../apps/web/fx-client.js", "text/javascript; charset=utf-8"]],
+  ["/apps/web/fx-history.js", ["../../apps/web/fx-history.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/fx-search.js", ["../../apps/web/fx-search.js", "text/javascript; charset=utf-8"]],
   ["/apps/web/fx-names-zh.js", ["../../apps/web/fx-names-zh.js", "text/javascript; charset=utf-8"]],
   ["/packages/contracts/fx-rates.js", ["../../packages/contracts/fx-rates.js", "text/javascript; charset=utf-8"]],
@@ -375,6 +380,11 @@ export function createHost(options: Options) {
           const obj = exact(input, ["providers"]);
           let providers; try { providers = parseSubscriptionProviders(obj.providers); } catch { throw new Fault("INVALID_INPUT", "Choose Codex or Claude Code."); }
           json(res, 200, { subscriptions: options.subscriptions?.read(providers) ?? providers.map(provider => ({ provider, status: "unavailable", windows: [], updatedAt: null, checkedAt: Date.now(), source: null, reason: "read-failed" })) }); break;
+        }
+        case "/api/fx-history": {
+          let asked; try { asked = parseFxHistoryRequest(input); } catch { throw new Fault("INVALID_INPUT", "Choose two different currencies and a range from the list."); }
+          if (!options.fxHistory) throw new Fault("FX_HISTORY_UNAVAILABLE", "Exchange-rate history is unavailable on this Host.", 503);
+          json(res, 200, { history: await options.fxHistory.get(asked.base, asked.quote, asked.range) }); break;
         }
         case "/api/fx-rates": exact(input, []); json(res, 200, { rates: options.fx?.read() ?? [] }); break;
         case "/api/apps/recent": exact(input, []); json(res, 200, parseAppRecent(options.appRecent?.() ?? { status: "unavailable", appIds: [], message: "Mac app usage observation is unavailable. Apps use name order." })); break;

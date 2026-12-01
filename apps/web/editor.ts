@@ -634,7 +634,7 @@ export function createConfigurationEditor(options: Options) {
   el("test-key").addEventListener("click", () => { if (canTest()) options.test(selected()!.id, draft!.revision); });
   // Text fields keep their own undo; elsewhere Esc is Done and Ctrl/Cmd+Z is Undo.
   const inField = (node: unknown) => { const tag = (node as { tagName?: string } | null | undefined)?.tagName?.toLowerCase(); return tag === "input" || tag === "textarea" || tag === "select" || (node as { isContentEditable?: boolean } | null | undefined)?.isContentEditable === true; };
-  const dialogOpen = () => layoutTools.modalOpen || (document.getElementById("shelf-windows") as HTMLDialogElement | null)?.open === true || document.getElementById("shelf-app-menu")?.hidden === false || appDialogOpen() || (document.getElementById("theme-dialog") as HTMLDialogElement | null)?.open === true ||
+  const dialogOpen = () => layoutTools.modalOpen || (document.getElementById("shelf-windows") as HTMLDialogElement | null)?.open === true || (document.getElementById("fx-history") as HTMLDialogElement | null)?.open === true || document.getElementById("shelf-app-menu")?.hidden === false || appDialogOpen() || (document.getElementById("theme-dialog") as HTMLDialogElement | null)?.open === true ||
     (document.getElementById("refresh-dialog") as HTMLDialogElement | null)?.open === true || document.getElementById("risk-confirm")?.hidden === false;
   window.addEventListener("keydown", event => {
     if (!draft || dialogOpen()) return;

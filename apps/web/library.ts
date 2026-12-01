@@ -106,7 +106,7 @@ export function createLibrary(options: Options) {
   let widgetPreviews: WidgetInstance[] = [];
   function clearWidgetPreviews() { for (const instance of widgetPreviews) instance.destroy(); widgetPreviews = []; }
   const previewContext = (form: string): WidgetContext => ({ form, standalone: true, preview: true,
-    intents: { refresh() {}, reconnect() {}, setMode() {} }, create() { throw new Error("Nested preview is unavailable."); } });
+    intents: { refresh() {}, reconnect() {}, setMode() {}, fxHistory() {} }, create() { throw new Error("Nested preview is unavailable."); } });
   function widgetSample(spec: LibrarySpec): HTMLElement {
     const sample = node("span", "shelf-widget-sample canvas-widget"), size = widgetPresetU({ kind: spec.type, form: spec.form, size: spec.tier ?? "S" });
     const scale = Math.min(84 / 120, 224 / size.w);

@@ -30,6 +30,7 @@ import { createApprovals } from "./approvals.js";
 import { createReminders } from "./reminders.js";
 import { createSubscriptionClient } from "./subscription-client.js";
 import { createFxClient } from "./fx-client.js";
+import { createFxHistory } from "./fx-history.js";
 import { isSubscriptionKind, subscriptionProvider, type SubscriptionProvider } from "../../packages/contracts/subscription.js";
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -42,6 +43,7 @@ const intents: DeskIntents = {
   refresh: () => pageRefresh.request(),
   reconnect: () => { reconnect.manual(); },
   setMode: mode => { if (mode === "edit") editor.requestEdit(); else leaveEdit(); },
+  fxHistory: (base, quote, quotes) => fxHistory.open(base, quote, quotes),
 };
 const registry = createRegistry(intents);
 registerSystemWidgets(registry);
@@ -53,6 +55,8 @@ let desk: DeskState = initialDeskState(DEFAULT_THEME);
 function paint(patch: Partial<DeskState>) { desk = { ...desk, ...patch }; widgets.update(desk); controlDesk.updateWidgets(desk); }
 const subscriptionClient = createSubscriptionClient(subscriptions => paint({ subscriptions }));
 const fxClient = createFxClient(fxRates => paint({ fxRates }));
+// T131 (ADR-115): the daily history a tap on the exchange-rate widget opens; it closes with Edit mode or a layout that no longer shows the pair.
+const fxHistory = createFxHistory({ online: () => desk.connection.online });
 // Back to Use mode: a draft asks by itself.
 function leaveEdit() { editor.requestUse(); }
 // ADR-064/ADR-087: the theme a device shows is the theme of its layout, kept on the Mac (a field of the layout in config.json); a custom theme that was deleted means the default theme.
@@ -422,7 +426,7 @@ function render() {
     refresh: refreshState(),
     settings: { themeNote: blocked || themeNote },
   };
-  if (!config) { subscriptionClient.sync([], false); fxClient.sync([], false); paint(early); layoutZones(); askForTheme(); return; }
+  if (!config) { fxHistory.close(); subscriptionClient.sync([], false); fxClient.sync([], false); paint(early); layoutZones(); askForTheme(); return; }
   const view = editor.view || config;
   const subscriptionProviders: SubscriptionProvider[] = [];
   for (const widget of view.widgets) for (const candidate of isPages(widget) ? widget.pages.flatMap(page => page.widgets) : [widget])
@@ -430,6 +434,7 @@ function render() {
   subscriptionClient.sync(paired ? subscriptionProviders : [], connected && eventsReady && paired);
   // T129: the saved layout, not the draft. The Host fetches only for saved layouts, so a Save (not the edit before it) is when the page must ask again at once.
   fxClient.sync(paired ? fxWantsOf(config.widgets) : [], connected && eventsReady && paired);
+  fxHistory.sync(fxWantsOf(config.widgets), editor.active);
   // A Pages widget shows its chosen page; a choice that is gone (a deleted page, a reload) falls back to the first page.
   for (const widget of view.widgets) if (isPages(widget)) pageOf.set(widget.id, shownPageId(widget));
   for (const id of [...pageOf.keys()]) if (!view.widgets.some(widget => widget.id === id)) pageOf.delete(id);

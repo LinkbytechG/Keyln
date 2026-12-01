@@ -11,9 +11,18 @@ export const FX_REFRESH_MS = 3_600_000, FX_RETRY_MS = 300_000, FX_STALE_AFTER_MS
 export interface ParsedQuote { rate: number; previous: number | null; date: string; previousDate: string | null }
 /** `date` is the newest date of any quote. A requested currency the service had no rate for in the window is not in `rates`. */
 export interface ParsedRates { date: string; rates: Map<FxCode, ParsedQuote> }
-const fail = () => new Error("Unexpected exchange-rate data.");
-const plain = (value: unknown): Record<string, unknown> => { if (!value || typeof value !== "object" || Array.isArray(value)) throw fail(); return value as Record<string, unknown>; };
+export const fail = () => new Error("Unexpected exchange-rate data.");
+export const plain = (value: unknown): Record<string, unknown> => { if (!value || typeof value !== "object" || Array.isArray(value)) throw fail(); return value as Record<string, unknown>; };
 const ROW_KEYS = ["base", "date", "quote", "rate"];
+/** T131 (ADR-115): one row of a v2 answer, strictly: exactly the four keys, a real date, a known quote code and a finite positive rate. Shared with the history reader. */
+export function readRow(raw: unknown): { base: unknown; date: string; quote: FxCode; rate: number } {
+  const row = plain(raw), keys = Object.keys(row);
+  if (keys.length !== ROW_KEYS.length || !ROW_KEYS.every(key => keys.includes(key))) throw fail();
+  const { date, quote, rate } = row;
+  if (!isFxDate(date) || !isFxCode(quote)) throw fail();
+  if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0 || rate > 1e9) throw fail();
+  return { base: row.base, date, quote, rate };
+}
 export const fxUrl = (base: FxCode, symbols: readonly FxCode[], now: number): string =>
   `${FX_ORIGIN}/v2/rates?base=${base}&quotes=${symbols.join(",")}&from=${day(now - FX_LIMITS.lookbackDays * 86_400_000)}`;
 /**
@@ -24,11 +33,8 @@ export function parseRates(value: unknown, base: FxCode, symbols: readonly FxCod
   if (!Array.isArray(value) || !value.length || value.length > FX_LIMITS.maxDates * symbols.length) throw fail();
   const byQuote = new Map<FxCode, Map<string, number>>();
   for (const raw of value) {
-    const row = plain(raw), keys = Object.keys(row);
-    if (keys.length !== ROW_KEYS.length || !ROW_KEYS.every(key => keys.includes(key))) throw fail();
-    const { date, quote, rate } = row;
-    if (row.base !== base || !isFxDate(date) || !isFxCode(quote) || !symbols.includes(quote)) throw fail();
-    if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0 || rate > 1e9) throw fail();
+    const { base: rowBase, date, quote, rate } = readRow(raw);
+    if (rowBase !== base || !symbols.includes(quote)) throw fail();
     const dates = byQuote.get(quote) ?? new Map<string, number>(); byQuote.set(quote, dates);
     if (dates.has(date)) throw fail();
     dates.set(date, rate);
@@ -44,7 +50,7 @@ export function parseRates(value: unknown, base: FxCode, symbols: readonly FxCod
   if (!rates.size) throw fail();
   return { date: newest, rates };
 }
-async function readBody(response: Response, limit: number): Promise<string> {
+export async function readBody(response: Response, limit: number): Promise<string> {
   if (Number(response.headers.get("content-length") ?? 0) > limit) throw fail();
   const reader = response.body?.getReader(); if (!reader) throw fail();
   const chunks: Uint8Array[] = []; let size = 0;
@@ -57,7 +63,7 @@ async function readBody(response: Response, limit: number): Promise<string> {
   } finally { void reader.cancel().catch(() => {}); }
   return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
 }
-const day = (time: number) => new Date(time).toISOString().slice(0, 10);
+export const day = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 // `asked` is what the answer was requested for, so a currency the service has no rate for is not asked again at every tick.
 interface Good { date: string; rates: Map<FxCode, ParsedQuote>; asked: ReadonlySet<FxCode>; at: number }

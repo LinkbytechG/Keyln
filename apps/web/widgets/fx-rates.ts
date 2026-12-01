@@ -4,7 +4,7 @@ import type { DeskState } from "./state.js";
 import type { SizeTier } from "../../../packages/contracts/sizing.js";
 import { FX_DEFAULT_BASE, FX_DEFAULT_QUOTES, fxName, isFxCode, type FxCode, type FxSnapshot } from "../../../packages/contracts/fx-rates.js";
 
-// T128 (ADR-112), T129 (ADR-113): the exchange-rate readout. Display only. The Host feeds it central bank reference rates (state.fxRates); the placement only says which currencies.
+// T128 (ADR-112), T129 (ADR-113): the exchange-rate readout. T131 (ADR-115): in Use mode a tap opens the daily history of that pair (the intent); library previews and Edit mode stay inert. The Host feeds it central bank reference rates (state.fxRates); the placement only says which currencies.
 export const FX_ROWS = { M: 2, L: 6 } as const;
 // Four useful digits: 6.6544, 0.8613, 155.34, 1,402; a rate below 1 keeps four significant digits (0.006438).
 export function formatRate(rate: number): string {
@@ -34,7 +34,7 @@ function sample(base: FxCode, quotes: readonly FxCode[]): FxSnapshot {
     quotes: quotes.map(code => ({ code, rate: SAMPLE[code]?.[0] ?? 1.2345, previous: SAMPLE[code]?.[1] ?? 1.2301, date, previousDate })) };
 }
 export const fxRatesWidget: WidgetType = {
-  type: "fx-rates", forms: ["rates"], interactive: false, minSize: { w: 240, h: 120 }, maxSize: { w: 240, h: 240 },
+  type: "fx-rates", forms: ["rates"], interactive: true, minSize: { w: 240, h: 120 }, maxSize: { w: 240, h: 240 },
   create(context) {
     const name = make("span", { className: "fx-name", text: "Exchange rates" });
     const unit = make("span", { className: "fx-unit" });
@@ -45,6 +45,9 @@ export const fxRatesWidget: WidgetType = {
     let state: DeskState | undefined, size: SizeTier = "L", destroyed = false, base: FxCode = FX_DEFAULT_BASE, quotes: FxCode[] = [...FX_DEFAULT_QUOTES], rendered = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
     const preview = !!context.preview;
+    let shownNow: FxCode[] = [];
+    // T131 (ADR-115): Edit mode lets the widget be dragged, never opened (the canvas also blocks pointer events inside it).
+    const open = (code: FxCode | undefined) => { if (code && !preview && !destroyed && !state?.editing) context.intents.fxHistory(base, code, shownNow); };
     function row(code: FxCode, snapshot: FxSnapshot, names: boolean): HTMLElement {
       const found = snapshot.quotes.find(quote => quote.code === code);
       const label = make("span", { className: "fx-label" }, make("span", { className: "fx-code", text: code }));
@@ -52,9 +55,15 @@ export const fxRatesWidget: WidgetType = {
       const change = found ? changeOf(found.rate, found.previous) : { direction: "unknown" as const, text: "—" };
       // The tooltip says which publication the row shows; each currency has its own date.
       const title = `${fxName(code)} per ${fxName(base)}` + (found ? ` · ${dataDate(found.date)}${found.previousDate ? ` (change since ${dataDate(found.previousDate)})` : ""}` : " · no rate");
-      return make("div", { className: "fx-row", attrs: { "data-code": code, title } }, label,
+      const node = make("div", { className: "fx-row", attrs: { "data-code": code, title } }, label,
         make("span", { className: "fx-rate", text: found ? formatRate(found.rate) : "—" }),
         make("span", { className: "fx-change", text: change.text, attrs: { "data-dir": change.direction } }));
+      if (!preview) {
+        node.setAttribute("role", "button"); node.setAttribute("tabindex", "0"); node.setAttribute("aria-label", `${fxName(base)} to ${fxName(code)}, daily history`);
+        node.addEventListener("click", event => { event.stopPropagation(); open(code); });
+        node.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); open(code); } });
+      }
+      return node;
     }
     function draw() {
       if (destroyed) return;
@@ -63,7 +72,7 @@ export const fxRatesWidget: WidgetType = {
       const status = snapshot?.status ?? "loading", measured = !!snapshot && snapshot.quotes.length > 0 && snapshot.date !== null && (status === "ready" || status === "stale" || status === "loading");
       const key = JSON.stringify([snapshot, base, shown, compact, online, Math.floor(now / 60000)]);
       if (key === rendered) return; rendered = key;
-      element.dataset.compact = String(compact);
+      element.dataset.compact = String(compact); shownNow = shown;
       unit.textContent = `1 ${base}`; unit.title = fxName(base);
       rows.hidden = !measured; message.hidden = measured;
       const old = !!measured && (!online || status === "stale");
@@ -89,6 +98,8 @@ export const fxRatesWidget: WidgetType = {
     }
     const visible = () => { draw(); schedule(); };
     document.addEventListener?.("visibilitychange", visible);
+    // A tap anywhere else on the widget (head, footer, a message) opens the first currency; a row stops its own click first.
+    if (!preview) { element.dataset.interactive = "true"; element.addEventListener("click", () => open(shownNow[0])); }
     draw(); schedule();
     return { element, update(next) { state = next; draw(); }, preset(next) { if (size !== next) { size = next; draw(); } },
       currencies(nextBase, nextQuotes) {

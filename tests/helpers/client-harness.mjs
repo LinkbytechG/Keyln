@@ -131,6 +131,8 @@ export async function client(t,{initialPending,initialButton='primary',activePro
         return response({options:{...f.dockOptions},layoutName:f.state.config.layoutName,previousLayoutRevision,layoutRevision:f.state.config.layoutRevision});
       }
       if(path==='/api/fx-rates')return response({rates:f.fx??[]});
+      // T131: the daily history of a pair (a test sets f.fxHistory to answer; without it the Host answers 503).
+      if(path==='/api/fx-history')return f.fxHistory?await f.fxHistory(JSON.parse(options.body)):{ok:false,status:503,json:async()=>({error:{code:'FX_HISTORY_UNAVAILABLE',message:'Unavailable.'}})};
       if(path==='/api/running-apps')return response(f.running??{status:'ready',apps:[]});
       if(path==='/api/dock/activate'){const input=JSON.parse(options.body);f.activations.push(input);return {ok:true,status:202,json:async()=>({execution:f.execution('accepted',{requestId:input.requestId})})};}
       if(path==='/api/apps/recent')return response(f.heldRecent?await f.heldRecent.promise:f.recent??{status:'observing',appIds:[]});

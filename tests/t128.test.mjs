@@ -404,7 +404,7 @@ test('T128 the widget draws the base, the rows, the change and the data date and
  w.currencies('XXX',['CNY']);assert.match(w.text(),/1 EUR/,'an invalid placement is ignored');
  // A quote the Host has not delivered yet shows a dash, not a made-up rate.
  w.currencies('USD',['CNY','JPY']);w.update(state({USD:snapshot({quotes:[snapshot().quotes[0]]})}));assert.equal(w.rows()[1].find(n=>n.className==='fx-rate').textContent,'—');
- assert.equal(fxRatesWidget.interactive,false);
+ assert.equal(fxRatesWidget.interactive,true,'T131: a tap on a row opens the history');
 });
 
 test('T128 the widget dims and says so when the Mac is disconnected or the rates are stale, and has copy for loading and unavailable',t=>{
@@ -434,10 +434,10 @@ test('T128 the Library preview uses fixed sample rates and needs no data, no tim
 });
 
 test('T128 the widget is registered with the other widgets and its sizing is known to the registry',()=>{
- const registry=createRegistry({refresh(){},reconnect(){},setMode(){}});
+ const registry=createRegistry({refresh(){},reconnect(){},setMode(){},fxHistory(){}});
  registerSystemWidgets(registry);
  assert.ok(registry.has('fx-rates'));assert.deepEqual([...registry.get('fx-rates').forms],['rates']);
- assert.equal(registry.limits('fx-rates','rates').interactive,false);
+ assert.equal(registry.limits('fx-rates','rates').interactive,true);
  assert.equal(registry.sizing('fx-rates','rates').policy,'grid-preset');
 });
 

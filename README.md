@@ -13,7 +13,7 @@ Nothing leaves your network. There is no cloud service, account or database: the
 - **Clear results**: each run shows whether the Mac received it, finished it, failed, or the result is unknown. Unknown results are never retried automatically.
 - **Look**: built-in themes, custom themes, key colours, real Mac app icons, a built-in icon set, your own PNG/WebP images, and an optional Iconify icon search through the Mac.
 - **Layouts**: export and import layout files; the Mac keeps a backup of the last valid layout and can restore it.
-- **Exchange rates**: a display widget for 1-6 currencies against a base currency, with the change since each currency's previous published rate. Pick from 161 currencies with a search field (by code, English name or Chinese name). It shows central bank reference rates (via Frankfurter, blended from several central banks and updated on working days), fetched by your Mac only while the widget is placed.
+- **Exchange rates**: a widget for 1-6 currencies against a base currency, with the change since each currency's previous published rate. Pick from 161 currencies with a search field (by code, English name or Chinese name). It shows central bank reference rates (via Frankfurter, blended from several central banks and updated on working days), fetched by your Mac only while the widget is placed. In Use mode, tap a row to open a chart of that pair's daily rates over 1M, 3M, 1Y or 5Y (drag a finger or the pointer across it to read a day).
 - **Mac Dock strip**: an optional bar of the apps currently running on the Mac.
 - **Installable web app**: install it as a PWA on the device. It is online-first; there is no offline mode.
 - **Runs at login**: a per-user background service, plus a menu bar app for status, start/stop, management login and a QR code of the address.
@@ -198,7 +198,7 @@ When Claude Code or Codex finishes a turn, a paired device shows a small card at
 - A device can only trigger actions already saved on the Mac, by ID. There is no endpoint that accepts an arbitrary command.
 - The management page (`/admin`) only accepts connections from the Mac itself and needs its own short-lived login code.
 - One action runs at a time; busy requests are rejected, not queued.
-- Exchange rates: only while an Exchange rates widget is placed in a layout, the Mac (not the device) contacts `api.frankfurter.dev` (v2 API) over HTTPS, sending currency codes only (the currency list and the search names are built in and never fetched). Devices never contact it; the page is limited to the Mac's own address.
+- Exchange rates: only while an Exchange rates widget is placed in a layout, the Mac (not the device) contacts `api.frankfurter.dev` (v2 API) over HTTPS, sending currency codes only (the currency list and the search names are built in and never fetched). Devices never contact it; the page is limited to the Mac's own address. The history chart is fetched the same way, on a tap and only for a currency pair that a saved Exchange rates widget shows; the request carries two currency codes and a start date.
 - AI approvals use a separate owner-only Unix socket that can only submit and withdraw approval requests; it cannot read the management login code or run anything.
 
 If you find a security problem, please report it privately rather than in a public issue.

@@ -1,6 +1,7 @@
 import { sizingFor, designSizeU } from "../../../packages/contracts/sizing.js";
 import type { SizeTier } from "../../../packages/contracts/sizing.js";
 import type { DeskState } from "./state.js";
+import type { FxCode } from "../../../packages/contracts/fx-rates.js";
 
 // T44: the widget registry. A widget type is declared once (its forms, whether it can be pressed, its size limits) and creates instances
 // from a context. Shared sizing definitions own canvas presets and theme-slot policies. These per-renderer bounds describe content usability, not the smallest 1u measurement.
@@ -9,6 +10,8 @@ export interface WidgetSize { readonly w: number; readonly h: number }
 // What a widget may ask the app to do. Widgets call these and nothing else in app.ts.
 export interface DeskIntents {
   refresh(): void; reconnect(): void; setMode(mode: "use" | "edit"): void;
+  // T131 (ADR-115): the exchange-rate widget opens the daily history of one pair; `quotes` are the currencies the widget lists, for the dialog's switcher.
+  fxHistory(base: FxCode, quote: FxCode, quotes: readonly FxCode[]): void;
 }
 export interface WidgetInstance {
   readonly element: HTMLElement;

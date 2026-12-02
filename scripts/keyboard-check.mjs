@@ -18,6 +18,6 @@ try {
   const data = JSON.parse(result.stdout);
   console.log(JSON.stringify(data, null, 2));
   if (!probe && (!data.accessibilityTrusted || !data.eventPostingAllowed))
-    console.log(`Keyboard permission is not ready. See README.md; helper: ${helper}`);
+    console.log(`Keyboard permission is not ready. See docs/development.md (Grant keyboard permission); helper: ${helper}`);
 } catch { console.error('No valid helper response.'); process.exit(1); }
 process.exitCode = result.status ?? 1;

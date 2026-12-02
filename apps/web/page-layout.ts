@@ -1,3 +1,4 @@
+import { FX_MAX_HEIGHT_ROWS } from "../../packages/contracts/fx-rates.js";
 import { Fault, isBlank, isPages, locate, MAX_WIDGETS, widgetSpan, type BlankWidget, type Config, type FlatWidget, type PagesWidget, type SizeTier, type Widget } from "../../packages/contracts/index.js";
 
 // T65: arrays are the one shared order. These pure operations never save or place geometry.
@@ -149,8 +150,21 @@ export function resizeWidget(config: Config, id: string, size: SizeTier): Config
   const next = copy(config), { widget } = target(next, id);
   if (isPages(widget)) throw new Fault("INVALID_INPUT", "Pages fill the available area automatically.");
   if (widget.kind === "clock" && size !== "M") throw new Fault("INVALID_INPUT", "Clock has a fixed size.");
-  widget.size = size; return next;
+  widget.size = size;
+  // T134: a preset size replaces a taller height.
+  if ("rows" in widget) delete widget.rows;
+  return next;
 }
+/** T134 (ADR-118): the exchange-rate widget's height in whole key rows: 1 is M, 2 is L, 3-6 are an L widget with `rows`. */
+export function setWidgetRows(config: Config, id: string, rows: number): Config {
+  const next = copy(config), { widget } = target(next, id);
+  if (isPages(widget) || widget.kind !== "fx-rates") throw new Fault("INVALID_INPUT", "Only the exchange rates widget can be made taller.");
+  if (!Number.isInteger(rows) || rows < 1 || rows > FX_MAX_HEIGHT_ROWS) throw new Fault("INVALID_INPUT", `Choose a height of 1–${FX_MAX_HEIGHT_ROWS} key rows.`);
+  widget.size = rows === 1 ? "M" : "L";
+  if (rows > 2) widget.rows = rows; else delete widget.rows;
+  return next;
+}
+export const widgetRows = (widget: { size: string; rows?: number }): number => widget.rows ?? (widget.size === "M" ? 1 : 2);
 export function moveToPage(config: Config, id: string, pagesId: string, pageId: string): Config {
   if (sameContainer(containerOf(config, id) ?? {}, { pagesId, pageId })) throw new Fault("INVALID_INPUT", "This component is already on that page.");
   return moveWidget(config, id, { pagesId, pageId }, resolve(config, { pagesId, pageId }).length);

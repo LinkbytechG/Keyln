@@ -36,7 +36,7 @@ test('T128 the baked-in currency list keeps the original 30 codes (T129 widened 
  for(const currency of X.FX_CURRENCIES)assert.match(currency.name,/^[A-Z][\w' ÀÁ-ÿ().-]+$/u);
  assert.equal(X.fxName('JPY'),'Japanese yen');assert.equal(X.fxName('???'),'???');
  assert.deepEqual(X.parseFxSettings(X.FX_DEFAULT_BASE,X.FX_DEFAULT_QUOTES),{base:'USD',quotes:['CNY','HKD','JPY','EUR']});
- assert.equal(X.FX_MAX_QUOTES,6);
+ assert.equal(X.FX_MAX_QUOTES,16,'T134 raised it from 6');
 });
 
 test('T128 contract parsing accepts M and L with a valid base and 1-6 distinct quotes, and rejects everything else',()=>{
@@ -51,7 +51,7 @@ test('T128 contract parsing accepts M and L with a valid base and 1-6 distinct q
  for(const size of ['S','XL','Tall','Wide','nope',undefined])bad(fx({size}),`size ${size}`);
  bad(fx({form:'quota'}),'form');bad(fx({form:'panel'}),'form');
  for(const base of ['XXX','usd','',null,undefined,7,'USD ','BTC'])bad(fx({base}),`base ${String(base)}`);
- for(const quotes of [[],undefined,null,'CNY',{},['CNY','CNY'],['usd'],['XXX'],['USD'],['CNY','USD'],[7],[null],['CNY',['HKD']],[...six,'DKK']])bad(fx({quotes}),`quotes ${JSON.stringify(quotes)}`);
+ for(const quotes of [[],undefined,null,'CNY',{},['CNY','CNY'],['usd'],['XXX'],['USD'],['CNY','USD'],[7],[null],['CNY',['HKD']],X.FX_CODES.filter(code=>code!=='USD').slice(0,X.FX_MAX_QUOTES+1)])bad(fx({quotes}),`quotes ${JSON.stringify(quotes)}`);
  bad({id:'fx',kind:'fx-rates',form:'rates',size:'L',quotes:['CNY']},'base missing');
  bad({id:'fx',kind:'fx-rates',form:'rates',size:'L',base:'USD'},'quotes missing');
  bad(fx({rate:6.6}),'a rate is runtime data, never saved');bad(fx({text:'x'}),'no words');bad(fx({status:'ready'}),'no status');
@@ -472,7 +472,13 @@ test('T128 the settings card sets the base and the quotes: add, remove, reorder,
  button('CNY','Move down').emit('click');await f.drain();assert.deepEqual(rows(),['HKD','CNY','EUR','JPY']);
  // Add.
  el('fx-add').value='GBP';el('fx-add').emit('change');await f.drain();assert.deepEqual(rows(),['HKD','CNY','EUR','JPY','GBP']);assert.equal(el('fx-add').value,'');
- el('fx-add').value='CHF';el('fx-add').emit('change');await f.drain();assert.equal(rows().length,6);assert.equal(el('fx-add').disabled,true,'six is the limit');assert.match(el('fx-limit-note').textContent,/six/i);
+ el('fx-add').value='CHF';el('fx-add').emit('change');await f.drain();assert.equal(rows().length,6);
+ // T134: the limit is 16; fill up to it, then take the extra ones out again.
+ const extra=['SEK','NOK','DKK','PLN','CZK','HUF','ILS','INR','KRW','MXN'];
+ for(const code of extra){el('fx-add').value=code;el('fx-add').emit('change');await f.drain();}
+ assert.equal(rows().length,16);assert.equal(el('fx-add').disabled,true,'16 is the limit');assert.match(el('fx-limit-note').textContent,/16/);
+ for(const code of extra)button(code,'Remove').emit('click'),await f.drain();
+ assert.equal(rows().length,6);
  // Remove.
  button('HKD','Remove').emit('click');await f.drain();assert.deepEqual(rows(),['CNY','EUR','JPY','GBP','CHF']);assert.equal(el('fx-add').disabled,false);
  // The base: a free currency replaces it; one that is shown swaps places with the old base.

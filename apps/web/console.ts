@@ -2,7 +2,8 @@ import { NARROW_MAX_WIDTH, isBlank, isPages, locate, widgetSpan, widgetPresetSpa
 import { actionDescription, actionMeta, appearance, setKeyIcon, styleKey } from "./presentation.js";
 import { shortStatus, tileStatus } from "./themes.js";
 import { draggedPagesSize, flowLayout, fractionalContentSize, insertionAt, isSmallKey, snapPagesGridU, type Box, type PagesResizeAxis } from "./page-view.js";
-import { moveWidget, swapWidgets, planEmptyDrop, containerWidgets, type Container } from "./page-layout.js";
+import { moveWidget, swapWidgets, planEmptyDrop, containerWidgets, widgetRows, type Container } from "./page-layout.js";
+import { FX_MAX_HEIGHT_ROWS } from "../../packages/contracts/fx-rates.js";
 import type { MoveMode } from "./move-mode.js";
 import type { DeskState } from "./widgets/state.js";
 import type { WidgetInstance } from "./widgets/registry.js";
@@ -56,6 +57,9 @@ interface Options {
   onPagesResizeStart?: (id: string) => boolean;
   onPagesResizePreview?: (id: string, size: PagesSize) => void;
   onPagesResizeEnd?: (commit: boolean) => void;
+  // T134: the exchange-rate widget's bottom-edge handle (whole key rows); it ends through onPagesResizeEnd like a Pages resize.
+  onRowsResizeStart?: (id: string) => boolean;
+  onRowsResizePreview?: (id: string, rows: number) => void;
   // T88: how a dragged component lands (this device's setting). Absent: Insert.
   moveMode?: () => MoveMode;
   // True while the screen is being edited by something else. A key then does nothing: no press, no long press, no swipe.
@@ -165,6 +169,8 @@ export function createControlDesk(options: Options) {
       const minus = Array.from(surface.el.children).find(child => (child as HTMLElement).dataset.removeFor === id) as HTMLElement | undefined;
       // T97: a "−" drawn inward: its 22px disc (centred 8px in from the corner) never goes past the canvas edge, even for an item that sits 1u from it.
       if (minus) place(minus, { ...rect, x: Math.max(rect.x, 3), y: Math.max(rect.y, 3) });
+      const grow = Array.from(surface.el.children).find(child => (child as HTMLElement).dataset.rowsFor === id) as HTMLElement | undefined;
+      if (grow) place(grow, rect);
     }
     function placePageContents(widget: PagesWidget, width: number, height: number) {
       const surface = surfaces.find(item => item.key === widget.id)!;
@@ -316,6 +322,46 @@ export function createControlDesk(options: Options) {
     previewPagesDrag();
     if (pagesDrag) resizeScrollTimer = setTimeout(scrollPagesDrag, 32);
   }
+  // T134 (ADR-118): the exchange-rate widget's height handle, a sibling drawn on the middle of its bottom edge (like the "−" at its corner). A drag changes the
+  // height by whole key rows (1 = M, 2 = L, up to FX_MAX_HEIGHT_ROWS); arrow keys change it by one row. It shares the editor's resize session with Pages.
+  interface RowsDrag { id: string; pointerId: number; y: number; start: number; pitch: number; rows: number }
+  let rowsDrag: RowsDrag | undefined;
+  const clampRows = (value: number) => Math.max(1, Math.min(FX_MAX_HEIGHT_ROWS, value));
+  function finishRowsResize(commit: boolean) {
+    const done = rowsDrag; if (!done) return;
+    rowsDrag = undefined; delete options.grid.dataset.resizing;
+    suppressClickUntil = Date.now() + 350;
+    options.onPagesResizeEnd?.(commit);
+  }
+  function rowsHandle(widget: Extract<Widget, { form: string }>, wrapper: HTMLElement, rect: { x: number; y: number; w: number; h: number }): HTMLButtonElement {
+    const handle = document.createElement("button"), grip = span("rows-resize-grip"), rows = widgetRows(widget);
+    handle.type = "button"; handle.className = "rows-resize-handle"; handle.dataset.rowsFor = widget.id;
+    handle.setAttribute("aria-label", `Exchange rates height, ${rows} key ${rows === 1 ? "row" : "rows"}. Arrow keys change it by one row.`);
+    handle.title = "Drag to change the height by whole key rows. Arrow keys: one row. Esc cancels a drag.";
+    grip.setAttribute("aria-hidden", "true"); handle.append(grip); place(handle, rect);
+    handle.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); });
+    handle.addEventListener("contextmenu", event => { event.preventDefault(); event.stopPropagation(); });
+    handle.addEventListener("pointerdown", event => {
+      event.stopPropagation();
+      if (!current?.editing || current.sending || !event.isPrimary || event.button !== 0 || lifted || pagesDrag || rowsDrag || options.locked?.()) return;
+      const box = wrapper.getBoundingClientRect(); if (box.height <= 0) return;
+      event.preventDefault(); clearEditPress();
+      if (!options.onRowsResizeStart?.(widget.id)) return;
+      // One key row is the widget's height per row plus the gap between rows.
+      rowsDrag = { id: widget.id, pointerId: event.pointerId, y: event.clientY, start: rows, pitch: (box.height + gapPx()) / rows, rows };
+      options.grid.dataset.resizing = "true";
+    });
+    handle.addEventListener("keydown", event => {
+      if (!current?.editing || pagesDrag || rowsDrag || lifted || options.locked?.() || event.altKey || event.ctrlKey || event.metaKey) return;
+      const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0, next = clampRows(rows + step);
+      if (!step) return;
+      event.preventDefault(); event.stopPropagation();
+      if (next === rows || !options.onRowsResizeStart?.(widget.id)) return;
+      options.onRowsResizePreview?.(widget.id, next); options.onPagesResizeEnd?.(true);
+      if (typeof options.grid.querySelector === "function") options.grid.querySelector<HTMLElement>(`[data-rows-for="${widget.id}"]`)?.focus();
+    });
+    return handle;
+  }
   function resizeHandle(widget: PagesWidget, node: HTMLElement, axis: PagesResizeAxis): HTMLButtonElement {
     const handle = document.createElement("button"), grip = span("pages-resize-grip");
     handle.type = "button"; handle.className = "pages-resize-handle"; handle.dataset.axis = axis; handle.dataset.resizePages = widget.id;
@@ -368,6 +414,13 @@ export function createControlDesk(options: Options) {
   }
   if (typeof document.addEventListener === "function") {
     document.addEventListener("pointermove", event => {
+      const rowsGesture = rowsDrag;
+      if (rowsGesture && event.pointerId === rowsGesture.pointerId) {
+        event.preventDefault();
+        const next = clampRows(rowsGesture.start + Math.round((event.clientY - rowsGesture.y) / rowsGesture.pitch));
+        if (next !== rowsGesture.rows) { rowsGesture.rows = next; options.onRowsResizePreview?.(rowsGesture.id, next); }
+        return;
+      }
       const drag = pagesDrag; if (!drag || event.pointerId !== drag.pointerId) return;
       event.preventDefault(); drag.point = { x: event.clientX, y: event.clientY }; drag.alt = event.altKey;
       if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 3) return;
@@ -375,17 +428,18 @@ export function createControlDesk(options: Options) {
       if (pagesDrag && resizeScrollTimer === undefined) resizeScrollTimer = setTimeout(scrollPagesDrag, 32);
     });
     document.addEventListener("pointerup", event => {
+      if (rowsDrag?.pointerId === event.pointerId) { finishRowsResize(true); return; }
       if (pagesDrag?.pointerId !== event.pointerId) return;
       pagesDrag.point = { x: event.clientX, y: event.clientY }; pagesDrag.alt = event.altKey;
       if (Math.hypot(event.clientX - pagesDrag.x, event.clientY - pagesDrag.y) >= 3) pagesDrag.moved = true;
       previewPagesDrag(); finishPagesResize(true);
     });
-    document.addEventListener("pointercancel", event => { if (pagesDrag?.pointerId === event.pointerId) finishPagesResize(false, "pointercancel"); });
+    document.addEventListener("pointercancel", event => { if (rowsDrag?.pointerId === event.pointerId) finishRowsResize(false); if (pagesDrag?.pointerId === event.pointerId) finishPagesResize(false, "pointercancel"); });
     document.addEventListener("pointerdown", event => { if (pagesDrag && event.pointerId !== pagesDrag.pointerId) finishPagesResize(false, "second-pointer"); }, { capture: true });
-    document.addEventListener("keydown", event => { if (pagesDrag && event.key === "Escape") { event.preventDefault(); finishPagesResize(false, "escape"); } });
-    document.addEventListener("visibilitychange", () => { if (document.hidden) finishPagesResize(false, "hidden"); });
+    document.addEventListener("keydown", event => { if (rowsDrag && event.key === "Escape") { event.preventDefault(); finishRowsResize(false); } if (pagesDrag && event.key === "Escape") { event.preventDefault(); finishPagesResize(false, "escape"); } });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) { finishRowsResize(false); finishPagesResize(false, "hidden"); } });
   }
-  if (typeof window.addEventListener === "function") window.addEventListener("blur", () => finishPagesResize(false, "blur"));
+  if (typeof window.addEventListener === "function") window.addEventListener("blur", () => { finishRowsResize(false); finishPagesResize(false, "blur"); });
   // ---- long press lifts in Use; both modes preview insertion in shared order ----
   type Hover = { target: Extract<DropTarget, { container: Container; index: number }>; surface: Surface; same: boolean; refused?: string } | { swap: { container: Container; id: string }; surface: Surface; refused?: string } | { empty: { container: Container; index: number; fills: number; x: number; y: number }; surface: Surface; span: Span; cell: { offset: number; inset: number; insetTop: number; pitch: number; gap: number }; refused?: string } | { tab: { pagesId: string; pageId: string }; same: boolean } | { same: true } | { outside: true } | undefined;
   interface Lift { node: HTMLElement; id: string; span: Span; external?: { spec: unknown }; pointerId: number; ox: number; oy: number; grab: { x: number; y: number }; moved: boolean; touch: boolean; surface: Surface; layer?: HTMLElement; ghost?: HTMLElement; touchId?: number; interrupted?: string }
@@ -862,6 +916,7 @@ export function createControlDesk(options: Options) {
         wrapper.addEventListener("keydown", event => { if (event.target === wrapper && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); options.onSelect(widget.id); } });
         watchEdit(wrapper, widget.id, surface, true);
         nodes.push(minusFor(widget.id, rect, widget.kind.replace("-", " ")));
+        if (widget.kind === "fx-rates") nodes.push(rowsHandle(widget, wrapper, rect));
       }
     }
   }
@@ -881,7 +936,7 @@ export function createControlDesk(options: Options) {
     if (widget.kind === "text") held.instance.words?.(widget.text ?? "");
     if (widget.kind === "fx-rates" && widget.base && widget.quotes) held.instance.currencies?.(widget.base, widget.quotes);
     if (widget.kind === "fx-rates" && widget.pairs) held.instance.pairs?.(widget.pairs);
-    if (widget.kind === "fx-rates") held.instance.spacing?.(widget.spacing === "compact");
+    if (widget.kind === "fx-rates") { held.instance.spacing?.(widget.spacing === "compact"); held.instance.heightRows?.(widget.rows ?? (widget.size === "M" ? 1 : 2)); }
     held.instance.preset?.(widget.size);
     return held.instance;
   }

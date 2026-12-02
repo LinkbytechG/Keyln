@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as C from '../dist/packages/contracts/index.js';
-import {fxRatesWidget,FX_PAIR_ROWS,FX_PAIR_ROWS_COMPACT} from '../dist/apps/web/widgets/fx-rates.js';
+import {fxRatesWidget,FX_PAIR_ROWS,FX_PAIR_ROWS_COMPACT,fxRowCapacity} from '../dist/apps/web/widgets/fx-rates.js';
 import {initialDeskState} from '../dist/apps/web/widgets/state.js';
 import {installDom} from './helpers/widget-dom.mjs';
 import {client} from './helpers/client-harness.mjs';
@@ -40,7 +40,7 @@ test('T133 the widget marks its spacing; compact rows do not stretch and Compact
  assert.match(css,/\.w-fx\[data-form=pairs\]\[data-spacing=compact\] \.fx-rows\{flex:0 1 auto;margin-top:3px\}/);
  assert.match(css,/\.w-fx\[data-form=pairs\]\[data-spacing=compact\] \.fx-pair\{flex:0 0 22px;height:22px;min-height:0;max-height:none;font-size:13px\}/);
  assert.match(css,/\.w-fx\[data-form=pairs\]\[data-spacing=compact\] \.fx-foot\{margin-top:auto;padding-top:0;min-height:0;font-size:10px;line-height:1\.25;text-align:center\}/);
- for(let n=3;n<=8;n++)assert.match(css,new RegExp(`@container \\(max-height:\\d+px\\)\\{\\.w-fx\\[data-spacing=compact\\] \\.fx-pair:nth-child\\(n\\+${n}\\)\\{display:none\\}\\}`));
+ assert.equal(fxRowCapacity('pairs',true,'L',240),8);assert.equal(fxRowCapacity('pairs',true,'M',120),3);assert.equal(fxRowCapacity('pairs',true,'M',75),2,'a phone M still shows two (T134 counts rows from the height)');
 });
 
 const find=(node,match)=>{for(const child of node.children??[]){if(match(child))return child;const found=find(child,match);if(found)return found;}return undefined;};

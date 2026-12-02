@@ -59,7 +59,8 @@ export const FX_CURRENCIES = [
 ] as const;
 export type FxCode = typeof FX_CURRENCIES[number]["code"];
 export const FX_CODES: readonly FxCode[] = FX_CURRENCIES.map(currency => currency.code);
-export const FX_MAX_QUOTES = 6;
+// T134 (ADR-118): a taller widget has room for more rows, so both forms take up to 16 (Rates was 6, Pairs 8).
+export const FX_MAX_QUOTES = 16;
 export const FX_DEFAULT_BASE: FxCode = "USD";
 export const FX_DEFAULT_QUOTES: readonly FxCode[] = ["CNY", "HKD", "JPY", "EUR"];
 export const fxKinds = ["fx-rates"] as const;
@@ -76,7 +77,9 @@ export function parseFxSettings(base: unknown, quotes: unknown): { base: FxCode;
   return { base, quotes: [...quotes] as FxCode[] };
 }
 // T132 (ADR-116): the "pairs" form lists independent pairs, each with its own base (1 USD = … CNY, 1 MOP = … CNY). Up to eight; the "rates" form keeps one base and six quotes.
-export const FX_MAX_PAIRS = 8;
+export const FX_MAX_PAIRS = 16;
+// T134 (ADR-118): the widget's height in whole key rows. 1 and 2 are the M and L presets; 3-6 are saved as `rows` on an L widget.
+export const FX_MAX_HEIGHT_ROWS = 6;
 export interface FxPair { base: FxCode; quote: FxCode }
 export const FX_DEFAULT_PAIRS: readonly FxPair[] = [{ base: "USD", quote: "CNY" }, { base: "USD", quote: "HKD" }, { base: "EUR", quote: "USD" }];
 /** The pairs form's choice. Strict: known codes only, 1-8 pairs, no pair twice, never a currency against itself. Throws a plain Error (the layout parser turns it into a Fault). */

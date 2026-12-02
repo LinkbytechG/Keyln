@@ -265,7 +265,7 @@ test('T129 layouts accept every one of the 161 codes (a pair of the new ones too
  const six=X.FX_CODES.slice(10,16);assert.deepEqual(C.parseConfig(view([fx({base:'USD',quotes:six})])).widgets[0].quotes,six);
  const bad=widget=>assert.throws(()=>C.parseConfig(view([widget])),error=>error.code==='INVALID_INPUT');
  for(const code of ['XXX','XAU','BTC','USDT','mop','MOP ','MO','','澳门'])bad(fx({base:code})),bad(fx({quotes:[code]}));
- bad(fx({base:'MOP',quotes:['MOP']}));bad(fx({quotes:['MOP','MOP']}));bad(fx({quotes:[...six,'MOP']}));
+ bad(fx({base:'MOP',quotes:['MOP']}));bad(fx({quotes:['MOP','MOP']}));bad(fx({quotes:X.FX_CODES.filter(code=>code!=='USD').slice(0,X.FX_MAX_QUOTES+1)}));
  // An old layout (the 30-code subset) is still valid as it is.
  assert.deepEqual(C.parseConfig(view([fx()])).widgets,[fx()]);
  // Only codes are saved: no name, rate or date goes into a layout.

@@ -41,7 +41,7 @@ export function createEditMenu(options: Options) {
         const allowed = tiersFor(found.kind, "form" in found ? found.form : undefined), tiers = allowed.includes(found.size) ? allowed : [...allowed, found.size];
         const row = document.createElement("div");
         row.className = "menu-sizes"; row.setAttribute("role", "group"); row.setAttribute("aria-label", "Size");
-        row.append(...tiers.map(tier => entry(tier, () => options.resize(target.id, tier), { size: tier, pressed: tier === found.size, component: found })));
+        row.append(...tiers.map(tier => entry(tier, () => options.resize(target.id, tier), { size: tier, pressed: tier === found.size && !("rows" in found && found.rows), component: found })));
         items.push(row);
       }
       items.push(entry("Edit", () => options.edit(target.id)), entry("Remove", () => options.remove(target.id), { danger: true }));

@@ -1,8 +1,8 @@
 import { PAGES_SIZE_BOUNDS, DEFAULT_PAGES_SIZE, MAX_PAGES_COLUMNS, NARROW_MAX_WIDTH, pagesWidthPercent, DISPLAY_FORMS, isPages, locate, type Config, type DisplayWidget, type PagesWidget, type PagesSize, type Widget } from "../../packages/contracts/index.js";
-import { FX_CURRENCIES, FX_MAX_PAIRS, FX_MAX_QUOTES, fxName, fxPairsOf, fxRatesOf, type FxCode, type FxPair } from "../../packages/contracts/fx-rates.js";
+import { FX_CURRENCIES, FX_MAX_HEIGHT_ROWS, FX_MAX_PAIRS, FX_MAX_QUOTES, fxName, fxPairsOf, fxRatesOf, type FxCode, type FxPair } from "../../packages/contracts/fx-rates.js";
 import { fxPickerSearch } from "./fx-search.js";
 import { enhanceSelect } from "./select-menu.js";
-import { renamePage, resizeWidget, rebuildPagesColumns } from "./page-layout.js";
+import { renamePage, resizeWidget, rebuildPagesColumns, setWidgetRows, widgetRows } from "./page-layout.js";
 import { flowLayout } from "./page-view.js";
 import { WIDGET_TYPES, tierAfterFormChange } from "./library.js";
 import type { PagesColumnsInfo } from "./console.js";
@@ -160,7 +160,7 @@ export function createWidgetSettings(options: Options) {
     const text = (code: string) => `${code} · ${fxName(code)}`;
     fxBase.replaceChildren(...FX_CURRENCIES.map(currency => opt(text(currency.code), currency.code)));
     fxBase.value = base; fxBase.disabled = saving;
-    fxAdd.replaceChildren(opt(quotes.length >= FX_MAX_QUOTES ? "Six currencies shown" : "Add a currency…", ""), ...FX_CURRENCIES.filter(currency => currency.code !== base && !quotes.includes(currency.code)).map(currency => opt(text(currency.code), currency.code)));
+    fxAdd.replaceChildren(opt(quotes.length >= FX_MAX_QUOTES ? `${FX_MAX_QUOTES} currencies shown` : "Add a currency…", ""), ...FX_CURRENCIES.filter(currency => currency.code !== base && !quotes.includes(currency.code)).map(currency => opt(text(currency.code), currency.code)));
     fxAdd.value = ""; fxAdd.disabled = saving || quotes.length >= FX_MAX_QUOTES;
     el("fx-quotes").replaceChildren(...quotes.map((code, index) => {
       const row = document.createElement("li"), name = document.createElement("span");
@@ -177,7 +177,7 @@ export function createWidgetSettings(options: Options) {
         button("Remove", "Remove", () => setFx((b, q) => ({ base: b, quotes: q.filter(item => item !== code) })), quotes.length <= 1));
       return row;
     }));
-    el("fx-limit-note").textContent = quotes.length >= FX_MAX_QUOTES ? "Up to six currencies. Remove one to add another." : "";
+    el("fx-limit-note").textContent = quotes.length >= FX_MAX_QUOTES ? `Up to ${FX_MAX_QUOTES} currencies. Remove one to add another.` : "";
   }
   // T132 (ADR-116): the pairs form's list. "From" only sets the base of the next pair; choosing a currency in "Add pair to" adds the pair at once (like Add currency).
   const fxPairsWidget = (): DisplayWidget | undefined => { const widget = display(); return widget?.kind === "fx-rates" && widget.form === "pairs" && widget.pairs ? widget : undefined; };
@@ -217,7 +217,7 @@ export function createWidgetSettings(options: Options) {
     const text = (code: string) => `${code} · ${fxName(code)}`, full = pairs.length >= FX_MAX_PAIRS;
     pairFrom.replaceChildren(...FX_CURRENCIES.map(currency => opt(text(currency.code), currency.code)));
     pairFrom.value = from; pairFrom.disabled = saving;
-    pairTo.replaceChildren(opt(full ? "Eight pairs shown" : "Add a pair…", ""), ...FX_CURRENCIES.filter(currency => currency.code !== from && !pairs.some(pair => pair.base === from && pair.quote === currency.code)).map(currency => opt(text(currency.code), currency.code)));
+    pairTo.replaceChildren(opt(full ? `${FX_MAX_PAIRS} pairs shown` : "Add a pair…", ""), ...FX_CURRENCIES.filter(currency => currency.code !== from && !pairs.some(pair => pair.base === from && pair.quote === currency.code)).map(currency => opt(text(currency.code), currency.code)));
     pairTo.value = ""; pairTo.disabled = saving || full;
     el("fx-pairs").replaceChildren(...pairs.map((pair, index) => {
       const label = `${pair.base} to ${pair.quote}`;
@@ -236,8 +236,20 @@ export function createWidgetSettings(options: Options) {
         button("Remove", "Remove", () => setPairs(list => list.filter(item => pairText(item) !== pairText(pair))), pairs.length <= 1));
       return row;
     }));
-    el("fx-pair-note").textContent = full ? "Up to eight pairs. Remove one to add another." : "";
+    el("fx-pair-note").textContent = full ? `Up to ${FX_MAX_PAIRS} pairs. Remove one to add another.` : "";
   }
+  // T134 (ADR-118): the exchange-rate widget's height in whole key rows (1 = M, 2 = L). The canvas handle on its bottom edge does the same.
+  const heightButtons = Array.from({ length: FX_MAX_HEIGHT_ROWS }, (_, index) => {
+    const rows = index + 1, button = document.createElement("button");
+    button.type = "button"; button.className = "form-choice"; button.dataset.rows = String(rows); button.textContent = String(rows);
+    button.setAttribute("aria-label", `${rows} key ${rows === 1 ? "row" : "rows"} high`); button.setAttribute("aria-pressed", "false");
+    button.addEventListener("click", () => {
+      const widget = display(), config = options.view(); if (!widget || widget.kind !== "fx-rates" || !config || !options.editable() || widgetRows(widget) === rows) return;
+      try { options.apply(setWidgetRows(config, widget.id, rows), widget.id); el("display-message").textContent = ""; } catch (error) { el("display-message").textContent = (error as Error).message; }
+    });
+    return button;
+  });
+  el("fx-heights").replaceChildren(...heightButtons);
   el("pages-add").addEventListener("click", () => { const widget = pages(); if (widget && options.editable()) options.pages.add(widget.id); });
   function pageRows(widget: PagesWidget) {
     const key = JSON.stringify([widget.id, widget.pages.map(page => page.id)]);
@@ -303,6 +315,8 @@ export function createWidgetSettings(options: Options) {
         for (const [form, button] of formButtons) { button.setAttribute("aria-pressed", String(form === widget.form)); button.disabled = saving; }
         el("display-form-field").hidden = DISPLAY_FORMS[widget.kind].length < 2;
         el("display-text-field").hidden = widget.kind !== "text";
+        el("fx-height-field").hidden = widget.kind !== "fx-rates";
+        if (widget.kind === "fx-rates") for (const button of heightButtons) { button.setAttribute("aria-pressed", String(Number(button.dataset.rows) === widgetRows(widget))); button.disabled = saving; }
         const fxWidget = fx();
         el("fx-settings").hidden = !fxWidget;
         if (fxWidget) fxRows(fxWidget, saving); else fxKey = "";

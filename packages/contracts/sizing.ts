@@ -74,11 +74,13 @@ export function resolveSizeU(request: SizeRequest, context: SizingContext): Size
   // A grid preset's logical occupancy includes the gaps between the standard keys it crosses.
   return { w: size.w + (size.w / STANDARD_KEY_U - 1) * context.gapU, h: size.h + (size.h / STANDARD_KEY_U - 1) * context.gapU };
 }
-export function resolveWidgetSizeU(widget: { kind: string; form?: string; size?: SizeTier | PagesSize }, context: SizingContext): SizeU {
+// T134 (ADR-118): a grid widget may be taller than its preset by whole key rows (`rows`, the exchange-rate widget only); its width stays the preset's.
+const tallerU = (preset: SizeU, rows: number | undefined): SizeU => rows !== undefined && Number.isInteger(rows) && rows >= 1 ? { w: preset.w, h: rows * STANDARD_KEY_U } : preset;
+export function resolveWidgetSizeU(widget: { kind: string; form?: string; size?: SizeTier | PagesSize; rows?: number }, context: SizingContext): SizeU {
   const definition = sizingFor(widget.kind, widget.form);
   if ((definition.policy === "grid-preset" || definition.policy === "exact")) {
     if (!widget.size || typeof widget.size !== "string") throw new Error("Choose a size preset.");
-    return resolveSizeU({ policy: definition.policy, size: definition.presets[widget.size] }, context);
+    return resolveSizeU({ policy: definition.policy, size: definition.policy === "grid-preset" ? tallerU(definition.presets[widget.size], widget.rows) : definition.presets[widget.size] }, context);
   }
   if (definition.policy === "fill-container") {
     if (!widget.size || typeof widget.size === "string") return resolveSizeU({ policy: "fill-container" }, context);
@@ -91,12 +93,12 @@ export function resolveWidgetSizeU(widget: { kind: string; form?: string; size?:
 const cssPx = (value: number): number => Math.abs(value - Math.round(value)) < 1e-9 ? Math.round(value) : value;
 export const sizeToPx = (size: SizeU, context: SizingContext): SizeU => ({ w: cssPx(size.w * context.pxPerU), h: cssPx(size.h * context.pxPerU) });
 export const rectToPx = (rect: RectU, context: SizingContext): RectU => ({ x: cssPx(rect.x * context.pxPerU), y: cssPx(rect.y * context.pxPerU), ...sizeToPx(rect, context) });
-export function widgetPresetU(widget: { kind: string; form?: string; size?: SizeTier }): SizeU {
+export function widgetPresetU(widget: { kind: string; form?: string; size?: SizeTier; rows?: number }): SizeU {
   const definition = sizingFor(widget.kind, widget.form);
   if ((definition.policy !== "grid-preset" && definition.policy !== "exact") || !widget.size) throw new Error("This component has no grid preset.");
-  return definition.presets[widget.size];
+  return definition.policy === "grid-preset" ? tallerU(definition.presets[widget.size], widget.rows) : definition.presets[widget.size];
 }
-export const widgetPresetSpan = (widget: { kind: string; form?: string; size?: SizeTier }) => {
+export const widgetPresetSpan = (widget: { kind: string; form?: string; size?: SizeTier; rows?: number }) => {
   const size = widgetPresetU(widget);
   return { cols: size.w / STANDARD_KEY_U, rows: size.h / STANDARD_KEY_U };
 };
@@ -104,6 +106,7 @@ export const presetSpan = (tier: SizeTier) => ({ cols: PRESET_SIZES[tier].w / ST
 // Compatibility projections for old imports/migration. The integer-u presets above are the only hand-written dimensions.
 export const TIER_SPAN = Object.fromEntries(sizeTiers.map(tier => [tier, presetSpan(tier)])) as Readonly<Record<SizeTier, Readonly<{ cols: number; rows: number }>>>;
 export const presetSummary = (tier: SizeTier, component?: { kind: string; form?: string }): string => {
-  const span = component ? widgetPresetSpan({ ...component, size: tier }) : presetSpan(tier);
+  // A preset's own span: a taller height (T134 `rows`) on the component passed in is not part of the preset.
+  const span = component ? widgetPresetSpan({ kind: component.kind, ...(component.form === undefined ? {} : { form: component.form }), size: tier }) : presetSpan(tier);
   return `${tier} · ${span.cols}×${span.rows}`;
 };

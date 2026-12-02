@@ -35,12 +35,19 @@ function sample(base: FxCode, quotes: readonly FxCode[]): FxSnapshot {
   return { base, status: "ready", date, updatedAt: now, checkedAt: now,
     quotes: quotes.map(code => { const [rate, previous] = SAMPLE_FROM[`${base}/${code}`] ?? (base === "USD" ? SAMPLE[code] : undefined) ?? [1.2345, 1.2301]; return { code, rate, previous, date, previousDate }; }) };
 }
-// T132 (ADR-116): the "pairs" form reads each row as a sentence, "1 USD = 6.6504 CNY", and every row may have its own base. Up to eight rows at Standard;
-// the CSS drops the last rows when the widget is shorter (the phone layout), so a row never shrinks below what a tap needs.
+// T132 (ADR-116): the "pairs" form reads each row as a sentence, "1 USD = 6.6504 CNY", and every row may have its own base. The M and L counts at the design
+// size; T134 counts by the drawn height (fxRowCapacity).
 export const FX_PAIR_ROWS = { M: 2, L: 8 } as const;
 // T133 (ADR-117): compact spacing has fixed 22px rows that do not stretch, so a Compact (M) widget has room for a third row.
 export const FX_PAIR_ROWS_COMPACT = { M: 3, L: 8 } as const;
 interface Line { base: FxCode; quote: FxCode }
+// T134 (ADR-118): how many rows fit, from the widget's drawn height in px (title, footer and padding, then a minimum per row). Rates rows need about 24px (a
+// name line appears only with three rows or fewer), Pairs rows 18px, compact Pairs rows exactly 22px. Rates at M always shows two, as before; Pairs always keeps two
+// (a short phone M hides the footer to make room). Before the widget is measured, the design height in u stands in for px, which gives the old M/L counts.
+export function fxRowCapacity(form: "rates" | "pairs", compactSpacing: boolean, tier: SizeTier, heightPx: number): number {
+  if (form === "rates") return tier === "M" ? FX_ROWS.M : Math.max(2, Math.floor((heightPx - 82) / 24));
+  return Math.max(2, Math.floor(compactSpacing ? (heightPx - 46) / 22 : (heightPx - 80) / 18));
+}
 const usable = (snapshot: FxSnapshot | undefined): snapshot is FxSnapshot =>
   !!snapshot && snapshot.quotes.length > 0 && snapshot.date !== null && (snapshot.status === "ready" || snapshot.status === "stale" || snapshot.status === "loading");
 export const fxRatesWidget: WidgetType = {
@@ -54,7 +61,10 @@ export const fxRatesWidget: WidgetType = {
     const foot = make("div", { className: "fx-foot" });
     const element = make("div", { className: "w-fx", attrs: { role: "group", "aria-label": "Exchange rates", "data-form": pairsForm ? "pairs" : "rates" } }, make("div", { className: "fx-head" }, name, ...(pairsForm ? [] : [unit])), rows, message, foot);
     let state: DeskState | undefined, size: SizeTier = "L", destroyed = false, base: FxCode = FX_DEFAULT_BASE, quotes: FxCode[] = [...FX_DEFAULT_QUOTES], rendered = "";
-    let pairs: FxPair[] = FX_DEFAULT_PAIRS.map(pair => ({ ...pair })), tight = false;
+    let pairs: FxPair[] = FX_DEFAULT_PAIRS.map(pair => ({ ...pair })), tight = false, tallRows = 0, drawnPx = 0;
+    // T134: the drawn height decides the row count; a change of height (a taller widget, a phone layout) redraws.
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => { const h = element.clientHeight; if (h > 0 && Math.abs(h - drawnPx) >= 1) { drawnPx = h; draw(); } }) : undefined;
+    observer?.observe(element);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const preview = !!context.preview;
     let shownNow: Line[] = [];
@@ -93,7 +103,8 @@ export const fxRatesWidget: WidgetType = {
     function draw() {
       if (destroyed) return;
       const now = Date.now(), compact = size === "M";
-      const shown: Line[] = pairsForm ? pairs.slice(0, (tight ? FX_PAIR_ROWS_COMPACT : FX_PAIR_ROWS)[compact ? "M" : "L"]) : quotes.slice(0, FX_ROWS[compact ? "M" : "L"]).map(quote => ({ base, quote }));
+      const designPx = (tallRows || (compact ? 1 : 2)) * 120, capacity = fxRowCapacity(pairsForm ? "pairs" : "rates", tight, size, drawnPx || designPx);
+      const shown: Line[] = pairsForm ? pairs.slice(0, capacity) : quotes.slice(0, capacity).map(quote => ({ base, quote }));
       const bases = [...new Set(shown.map(line => line.base))];
       const snapshots = new Map(bases.map(from => [from, preview ? sample(from, shown.filter(line => line.base === from).map(line => line.quote)) : state?.fxRates?.[from]] as const));
       const online = preview || !!state?.connection.online;
@@ -146,6 +157,7 @@ export const fxRatesWidget: WidgetType = {
         if (text(pairs) !== text(next)) { pairs = next.map(pair => ({ base: pair.base as FxCode, quote: pair.quote as FxCode })); draw(); }
       },
       spacing(next) { if (pairsForm && tight !== next) { tight = next; draw(); } },
-      destroy() { destroyed = true; clearTimeout(timer); document.removeEventListener?.("visibilitychange", visible); element.remove(); } };
+      heightRows(next) { const value = next > 2 ? next : 0; if (tallRows !== value) { tallRows = value; draw(); } },
+      destroy() { destroyed = true; observer?.disconnect(); clearTimeout(timer); document.removeEventListener?.("visibilitychange", visible); element.remove(); } };
   },
 };

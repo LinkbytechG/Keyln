@@ -8,6 +8,11 @@ All notable changes to Keyln are listed here. Versions follow [Semantic Versioni
 
 - Exchange rates widget: a new Pairs form, next to Rates. Each row reads like a sentence, "1 USD = 6.6504 CNY", and every row can have its own base currency. Shows up to eight pairs at Standard size; a shorter widget shows fewer rows. Choose the form in Edit, or place it from the Library.
 - Exchange rates Pairs form: a Compact spacing option in Edit. The title sits near the top, rows are packed closer, and a smaller centered footer sits on the bottom edge; the small (M) size shows three rows instead of two.
+- Exchange rates widget: adjustable height, from 1 to 6 key rows. In Edit, drag the bar on the widget's bottom edge (it snaps to whole rows), press the arrow keys on it, or pick a height in the settings card. The widget shows as many rows as its height holds.
+
+### Changed
+
+- Exchange rates widget: up to 16 currencies (Rates, was 6) or 16 pairs (Pairs, was 8).
 
 ### Fixed
 

@@ -1329,6 +1329,12 @@ label,legend,.field-note,.form-message,.muted{font-size:12px}
 .button-grid[data-coords=true]>.edit-remove{--pitch:calc(var(--cell) + var(--gap));position:absolute;z-index:4;left:calc(var(--kx) * 1px);top:calc(var(--ky) * 1px);
   width:44px;height:44px;margin:-14px 0 0 -14px;padding:0;border:0;background:none;display:grid;place-items:center;cursor:pointer;touch-action:manipulation}
 .edit-remove{border-radius:0}
+/* T134 (ADR-118): the exchange-rate widget's height handle, centred on its bottom edge; 44px to touch, a short bar to see. */
+.button-grid[data-coords=true]>.rows-resize-handle{position:absolute;z-index:4;left:calc((var(--kx) + var(--kw) / 2) * 1px - 22px);top:calc((var(--ky) + var(--kh)) * 1px - 22px);
+  width:44px;height:44px;padding:0;border:0;background:none;box-shadow:none;display:grid;place-items:center;cursor:ns-resize;touch-action:none;user-select:none;color:var(--muted)}
+.rows-resize-grip{width:28px;height:6px;border-radius:3px;background:currentColor;box-shadow:0 0 0 2px var(--bg)}
+.rows-resize-handle:hover,.rows-resize-handle:focus-visible,.button-grid[data-resizing=true]>.rows-resize-handle{color:var(--accent)}
+.rows-resize-handle:focus-visible{outline:2px solid var(--focus);outline-offset:-4px}
 .edit-remove::before{content:"";width:22px;height:22px;border-radius:50%;background:var(--danger);box-shadow:0 0 0 2px var(--bg)}
 .edit-remove::after{content:"";position:absolute;width:10px;height:2px;border-radius:1px;background:var(--on-bad,var(--bg))}
 .edit-remove:focus-visible{outline:2px solid var(--focus);outline-offset:-4px;border-radius:0}
@@ -1763,7 +1769,7 @@ dialog.approval-overlay{margin:0;border:0;width:100%;height:100%;max-width:none;
 .w-fx[data-compact=true] .fx-state-title{font-size:clamp(10px,6.5cqw,14px);margin:6px 0 3px}
 .w-fx[data-compact=true] .fx-state-detail{font-size:clamp(9px,5.5cqw,12px)}
 /* T132 (ADR-116): the Pairs form. A centred title, then one sentence per row ("1 USD = 6.6504 CNY ▲ 0.01%"). Codes are always three letters, so fixed columns keep
-   the rows aligned; the rate takes the free width and sits against its quote code. Rows keep about 18px; a shorter widget drops its last rows instead of squeezing them. */
+   the rows aligned; the rate takes the free width and sits against its quote code. Rows keep about 18px; T134: the widget counts the rows that fit its drawn height (fxRowCapacity), so a shorter widget shows fewer instead of squeezing them. */
 .w-fx[data-form=pairs] .fx-head{justify-content:center}
 .w-fx[data-form=pairs] .fx-rows{margin-top:4px}
 .fx-pair{grid-template-columns:auto 2.5em auto minmax(0,1fr) 2.5em 4em;column-gap:clamp(2px,1.6cqw,5px);min-height:18px;max-height:40px;font-size:clamp(10px,5.2cqw,13px)}
@@ -1775,27 +1781,14 @@ dialog.approval-overlay{margin:0;border:0;width:100%;height:100%;max-width:none;
 .fx-pair .fx-rate[data-long=true]{font-size:.84em}
 .fx-pair .fx-change{min-width:0;font-size:.86em}
 .w-fx[data-form=pairs][data-compact=true] .fx-pair{min-height:16px}
-/* The container is the content box: about 48px of title and footer, then 18px per row. */
-@container (max-height:191px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+8){display:none}}
-@container (max-height:173px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+7){display:none}}
-@container (max-height:155px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+6){display:none}}
-@container (max-height:137px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+5){display:none}}
-@container (max-height:119px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+4){display:none}}
-@container (max-height:101px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+3){display:none}}
 /* T133 (ADR-117): compact spacing, from the owner's draft (at the 240u size). The title sits near the top, rows keep a fixed 22px and do not stretch, and a small
-   centred footer sits on the bottom edge. About 32px of title and footer plus 22px per row; below 97px the footer is already hidden, so two rows still fit. */
+   centred footer sits on the bottom edge. The widget counts how many 22px rows fit (T134). */
 .w-fx[data-form=pairs][data-spacing=compact]{padding:6px 12px 4px}
 .w-fx[data-form=pairs][data-spacing=compact] .fx-head{min-height:0}
 .w-fx[data-form=pairs][data-spacing=compact] .fx-name{font-size:14px;line-height:1.2}
 .w-fx[data-form=pairs][data-spacing=compact] .fx-rows{flex:0 1 auto;margin-top:3px}
 .w-fx[data-form=pairs][data-spacing=compact] .fx-pair{flex:0 0 22px;height:22px;min-height:0;max-height:none;font-size:13px}
 .w-fx[data-form=pairs][data-spacing=compact] .fx-foot{margin-top:auto;padding-top:0;min-height:0;font-size:10px;line-height:1.25;text-align:center}
-@container (max-height:207px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+8){display:none}}
-@container (max-height:185px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+7){display:none}}
-@container (max-height:163px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+6){display:none}}
-@container (max-height:141px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+5){display:none}}
-@container (max-height:119px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+4){display:none}}
-@container (max-height:97px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+3){display:none}}
 /* T131 (ADR-115): a tap on a rate row opens the daily history (Use mode only; the widget sets data-interactive). The pressed state changes colour, never the layout. */
 .w-fx[data-interactive=true]{cursor:pointer}
 .w-fx[data-interactive=true] .fx-row{transition:background-color .12s ease}

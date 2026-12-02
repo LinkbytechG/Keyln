@@ -5,7 +5,7 @@ import { appearance, setIcon, type SymbolName } from "./presentation.js";
 import { createWorkflowEditor } from "./workflows.js";
 import { createLayoutTools } from "./layout-tools.js";
 import type { LibraryRequest } from "./icon-library.js";
-import { addPage, addWidget, addWidgetAt, containerWidgets, containerOf, moveWidget, movePage, removePage, removeWidget, replaceBlank, type Container } from "./page-layout.js";
+import { addPage, addWidget, addWidgetAt, containerWidgets, containerOf, moveWidget, movePage, removePage, removeWidget, replaceBlank, setWidgetRows, widgetRows, type Container } from "./page-layout.js";
 import { createWidgetSettings } from "./widget-settings.js";
 import { createCardMover } from "./card-move.js";
 import { tiersFor, PAGES_PRESETS, type LibrarySpec } from "./library.js";
@@ -139,6 +139,20 @@ export function createConfigurationEditor(options: Options) {
     if (!widget || !isPages(widget)) return false;
     pagesResize = { id, before: copy(draft), history: history.slice(), lastJson, lastCoalesce, coalesce: `pages-drag-${++resizeSequence}` };
     popup = false; selectedKey = id; loadFields(); options.changed(); return true;
+  }
+  // T134 (ADR-118): dragging the exchange-rate widget's bottom edge uses the same gesture session as a Pages resize (one undo step; release keeps it, Esc puts it back).
+  function beginRowsResize(id: string): boolean {
+    if (!draft || saving || pagesResize || layoutTools.uploading || widgetSettings.invalid || confirmation) return false;
+    const widget = locate(draft, id)?.widget;
+    if (!widget || isPages(widget) || widget.kind !== "fx-rates") return false;
+    pagesResize = { id, before: copy(draft), history: history.slice(), lastJson, lastCoalesce, coalesce: `rows-drag-${++resizeSequence}` };
+    popup = false; selectedKey = id; loadFields(); options.changed(); return true;
+  }
+  function previewRowsResize(id: string, rows: number) {
+    if (!draft || pagesResize?.id !== id) return;
+    const widget = locate(draft, id)?.widget;
+    if (!widget || isPages(widget) || widget.kind !== "fx-rates" || widgetRows(widget) === rows) return;
+    try { applyDraft(setWidgetRows(draft, id, rows), id, pagesResize.coalesce); } catch { /* Out of range: the handle clamps, so nothing to show. */ }
   }
   function previewPagesResize(id: string, size: PagesSize) {
     if (!draft || pagesResize?.id !== id) return;
@@ -661,7 +675,7 @@ export function createConfigurationEditor(options: Options) {
     addNew, addDropped(spec: LibrarySpec, target: Where | undefined) { return target ? addNew(spec, target) : "Drop it on the canvas or on a page of a Pages widget."; },
     // The draft changes by a tool or a move; submit saves it.
     refitCard() { cardMover.refit(); },
-    applyDraft, submit, undo, removeComponent, closeCard, beginPagesResize, previewPagesResize, endPagesResize,
+    applyDraft, submit, undo, removeComponent, closeCard, beginPagesResize, previewPagesResize, endPagesResize, beginRowsResize, previewRowsResize,
     // Pages of a Pages widget (the "+", the page menu and the card's list).
     addPageTo(pagesId: string) { return pageOperation(config => addPage(config, pagesId), pagesId); },
     removePageFrom(pagesId: string, pageId: string) {

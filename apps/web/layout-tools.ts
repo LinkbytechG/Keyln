@@ -8,7 +8,7 @@ import { tiersFor } from "./library.js";
 
 // A 4 × 2 board of standard keys: the area a size covers is one merged block, the rest stays empty.
 function tierSample(tier: SizeTier, component: { kind: string; form?: string } = { kind: "key" }): HTMLElement {
-  const board = document.createElement("span"), span = widgetPresetSpan({ ...component, size: tier });
+  const board = document.createElement("span"), span = widgetPresetSpan({ kind: component.kind, ...(component.form === undefined ? {} : { form: component.form }), size: tier });
   board.className = "size-sample"; board.setAttribute("aria-hidden", "true");
   const block = document.createElement("b");
   block.dataset.columns = String(span.cols); block.dataset.rows = String(span.rows);
@@ -188,7 +188,8 @@ export function createLayoutTools(options: Options) {
       const tier = id as SizeTier, caption = document.createElement("span");
       caption.textContent = tierLabel(tier, widget);
       node.replaceChildren(tierSample(tier, widget), caption);
-      node.setAttribute("aria-pressed", String(id === widget.size));
+      // T134: an exchange-rate widget taller than L matches neither preset.
+      node.setAttribute("aria-pressed", String(id === widget.size && !("rows" in widget && widget.rows)));
       node.hidden = !allowed.includes(id as SizeTier) && id !== widget.size;
     }
   }

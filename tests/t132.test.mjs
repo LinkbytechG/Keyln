@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as C from '../dist/packages/contracts/index.js';
 import * as X from '../dist/packages/contracts/fx-rates.js';
-import {fxRatesWidget,FX_PAIR_ROWS} from '../dist/apps/web/widgets/fx-rates.js';
+import {fxRatesWidget,FX_PAIR_ROWS,fxRowCapacity} from '../dist/apps/web/widgets/fx-rates.js';
 import {createRegistry} from '../dist/apps/web/widgets/registry.js';
 import {registerSystemWidgets} from '../dist/apps/web/widgets/system.js';
 import {initialDeskState} from '../dist/apps/web/widgets/state.js';
@@ -31,13 +31,13 @@ const mop=()=>snapshot('MOP',[dated('CNY',0.8236,0.8238)],{updatedAt:NOW-5*HOUR}
 
 // ---- contracts ----------------------------------------------------------------------------------------------------------------------------
 test('T132 pairs parsing: 1-8 distinct pairs of known codes, never a currency against itself, exactly base and quote',()=>{
- assert.equal(X.FX_MAX_PAIRS,8);
+ assert.equal(X.FX_MAX_PAIRS,16,'T134 raised it from 8');
  assert.deepEqual(X.parseFxPairs([{base:'USD',quote:'CNY'},{base:'MOP',quote:'CNY'}]),[{base:'USD',quote:'CNY'},{base:'MOP',quote:'CNY'}]);
  assert.deepEqual(X.parseFxPairs(X.FX_DEFAULT_PAIRS),X.FX_DEFAULT_PAIRS.map(p=>({...p})),'the defaults are valid');
  assert.ok(new Set(X.FX_DEFAULT_PAIRS.map(p=>p.base)).size>1,'the defaults show that each row may have its own base');
- const eight=['CNY','HKD','JPY','EUR','GBP','CHF','SGD','MOP'].map(quote=>({base:'USD',quote}));
- assert.equal(X.parseFxPairs(eight).length,8);
- for(const bad of [[],undefined,'USD/CNY',{base:'USD',quote:'CNY'},[...eight,{base:'USD',quote:'TWD'}],[{base:'USD',quote:'USD'}],[{base:'USD',quote:'CNY'},{base:'USD',quote:'CNY'}],
+ const eight=X.FX_CODES.filter(code=>code!=='USD').slice(0,X.FX_MAX_PAIRS).map(quote=>({base:'USD',quote}));
+ assert.equal(X.parseFxPairs(eight).length,X.FX_MAX_PAIRS);
+ for(const bad of [[],undefined,'USD/CNY',{base:'USD',quote:'CNY'},[...eight,{base:'USD',quote:'ZAR'}],[{base:'USD',quote:'USD'}],[{base:'USD',quote:'CNY'},{base:'USD',quote:'CNY'}],
    [{base:'XXX',quote:'CNY'}],[{base:'USD'}],[{base:'USD',quote:'CNY',extra:1}],[['USD','CNY']],[null]])
   assert.throws(()=>X.parseFxPairs(bad),Error,JSON.stringify(bad));
  // The reverse pair is a different pair.
@@ -60,8 +60,8 @@ test('T132 switching forms keeps the currencies: rates become pairs of the base,
  assert.deepEqual(X.fxPairsOf('USD',['CNY','HKD']),[{base:'USD',quote:'CNY'},{base:'USD',quote:'HKD'}]);
  assert.deepEqual(X.fxRatesOf([{base:'USD',quote:'CNY'},{base:'MOP',quote:'CNY'},{base:'USD',quote:'HKD'}]),{base:'USD',quotes:['CNY','HKD']});
  assert.deepEqual(X.fxRatesOf([{base:'EUR',quote:'USD'}]),{base:'EUR',quotes:['USD']});
- const many=['CNY','HKD','JPY','GBP','CHF','SGD','MOP','TWD'].map(quote=>({base:'USD',quote}));
- assert.equal(X.fxRatesOf(many).quotes.length,X.FX_MAX_QUOTES,'rates keep at most six');
+ const many=X.FX_CODES.filter(code=>code!=='USD').slice(0,X.FX_MAX_QUOTES+4).map(quote=>({base:'USD',quote}));
+ assert.equal(X.fxRatesOf(many).quotes.length,X.FX_MAX_QUOTES,'rates keep at most FX_MAX_QUOTES');
  X.parseFxSettings(X.fxRatesOf(many).base,X.fxRatesOf(many).quotes);X.parseFxPairs(X.fxPairsOf('USD',['CNY','HKD','JPY','EUR','GBP','CHF']));
 });
 
@@ -87,14 +87,15 @@ test('T132 each row reads as a sentence with its own base and rate; the title st
  w.update(state({USD:usd()}));assert.equal(w.rows()[1].find(n=>n.className==='fx-rate').textContent,'—');assert.match(w.rows()[0].textContent,/6[.,]6504/);
 });
 
-test('T132 Standard shows up to eight rows and Compact two; the CSS drops the last rows of a short widget instead of squeezing them',t=>{
+test('T132 Standard shows up to eight rows and Compact two; a shorter widget shows fewer rows instead of squeezing them (T134: counted from the height)',t=>{
  assert.deepEqual(FX_PAIR_ROWS,{M:2,L:8});
  const w=makeWidget(t),quotes=['CNY','HKD','JPY','EUR','GBP','CHF','SGD','MOP'];
  w.pairs(quotes.map(quote=>({base:'USD',quote})));w.update(state({USD:snapshot('USD',quotes.map((c,i)=>dated(c,1+i,1)))}));
  assert.equal(w.rows().length,8);
  w.preset('M');assert.equal(w.rows().length,2);assert.deepEqual(w.rows().map(r=>r.getAttribute('data-code')),['CNY','HKD']);
  const css=readFileSync('apps/web/style.css','utf8');
- for(let n=3;n<=8;n++)assert.match(css,new RegExp(`@container \\(max-height:\\d+px\\)\\{\\.w-fx\\[data-spacing=normal\\] \\.fx-pair:nth-child\\(n\\+${n}\\)\\{display:none\\}\\}`),`a breakpoint hides row ${n} and later (T133: normal spacing)`);
+ assert.equal(fxRowCapacity('pairs',false,'L',240),8);assert.equal(fxRowCapacity('pairs',false,'M',120),2);assert.equal(fxRowCapacity('pairs',false,'L',150),3,'a short phone L');
+ assert.doesNotMatch(css,/fx-pair:nth-child/,'T134: no CSS row breakpoints any more');
  assert.match(css,/\.w-fx\[data-form=pairs\] \.fx-head\{justify-content:center\}/);
  assert.match(css,/\.fx-change\[data-dir=down\]\{color:var\(--warn\)\}/,'a fall keeps the theme colour of the Rates form');
 });
@@ -143,9 +144,9 @@ test('T132 the settings card lists the pairs: add with From and To, no duplicate
  const button=(pair,label)=>find(el('fx-pairs'),n=>n.getAttribute?.('aria-label')===`${label} ${pair.replace('/',' to ')}`);
  button('MOP/HKD','Move up').emit('click');await f.drain();assert.deepEqual(rows(),['USD/CNY','MOP/CNY','MOP/HKD','USD/HKD']);
  assert.equal(button('USD/CNY','Move up').disabled,true);assert.equal(button('USD/HKD','Move down').disabled,true);
- for(const code of ['EUR','JPY','GBP','TWD']){el('fx-pair-to').value=code;el('fx-pair-to').emit('change');await f.drain();}
- assert.equal(rows().length,8);assert.equal(el('fx-pair-to').disabled,true,'eight is the limit');assert.match(el('fx-pair-note').textContent,/eight/i);
- button('USD/HKD','Remove').emit('click');await f.drain();assert.equal(rows().length,7);assert.equal(el('fx-pair-to').disabled,false);
+ for(const code of ['EUR','JPY','GBP','TWD','SEK','NOK','DKK','PLN','CZK','HUF','ILS','INR']){el('fx-pair-to').value=code;el('fx-pair-to').emit('change');await f.drain();}
+ assert.equal(rows().length,16);assert.equal(el('fx-pair-to').disabled,true,'16 is the limit (T134)');assert.match(el('fx-pair-note').textContent,/16/);
+ button('USD/HKD','Remove').emit('click');await f.drain();assert.equal(rows().length,15);assert.equal(el('fx-pair-to').disabled,false);
  for(const pair of rows().slice(1))button(pair,'Remove').emit('click'),await f.drain();
  assert.deepEqual(rows(),['USD/CNY']);assert.equal(button('USD/CNY','Remove').disabled,true);
  assert.equal(f.saves().length,0,'nothing is saved before Save');

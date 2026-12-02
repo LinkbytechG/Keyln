@@ -26,8 +26,8 @@ export interface WidgetInstance {
   pairs?(pairs: readonly { base: string; quote: string }[]): void;
   // T133: the pairs form's spacing (true = compact).
   spacing?(compact: boolean): void;
-  // T134: only the exchange-rate widget takes this: its height in whole key rows (1 = M, 2 = L, 3-6 taller).
-  heightRows?(rows: number): void;
+  // T134: only the exchange-rate widget takes this: how many rate rows its height is sized for (undefined for the M and L presets).
+  lines?(lines: number | undefined): void;
 }
 export interface WidgetContext {
   readonly form: string;

@@ -188,8 +188,8 @@ export function createLayoutTools(options: Options) {
       const tier = id as SizeTier, caption = document.createElement("span");
       caption.textContent = tierLabel(tier, widget);
       node.replaceChildren(tierSample(tier, widget), caption);
-      // T134: an exchange-rate widget taller than L matches neither preset.
-      node.setAttribute("aria-pressed", String(id === widget.size && !("rows" in widget && widget.rows)));
+      // T134: an exchange-rate widget sized by its rows matches neither preset.
+      node.setAttribute("aria-pressed", String(id === widget.size && !("lines" in widget && widget.lines)));
       node.hidden = !allowed.includes(id as SizeTier) && id !== widget.size;
     }
   }

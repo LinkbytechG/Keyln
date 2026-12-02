@@ -61,7 +61,7 @@ export const fxRatesWidget: WidgetType = {
     const foot = make("div", { className: "fx-foot" });
     const element = make("div", { className: "w-fx", attrs: { role: "group", "aria-label": "Exchange rates", "data-form": pairsForm ? "pairs" : "rates" } }, make("div", { className: "fx-head" }, name, ...(pairsForm ? [] : [unit])), rows, message, foot);
     let state: DeskState | undefined, size: SizeTier = "L", destroyed = false, base: FxCode = FX_DEFAULT_BASE, quotes: FxCode[] = [...FX_DEFAULT_QUOTES], rendered = "";
-    let pairs: FxPair[] = FX_DEFAULT_PAIRS.map(pair => ({ ...pair })), tight = false, tallRows = 0, drawnPx = 0;
+    let pairs: FxPair[] = FX_DEFAULT_PAIRS.map(pair => ({ ...pair })), tight = false, fixedLines = 0, drawnPx = 0;
     // T134: the drawn height decides the row count; a change of height (a taller widget, a phone layout) redraws.
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => { const h = element.clientHeight; if (h > 0 && Math.abs(h - drawnPx) >= 1) { drawnPx = h; draw(); } }) : undefined;
     observer?.observe(element);
@@ -103,17 +103,19 @@ export const fxRatesWidget: WidgetType = {
     function draw() {
       if (destroyed) return;
       const now = Date.now(), compact = size === "M";
-      const designPx = (tallRows || (compact ? 1 : 2)) * 120, capacity = fxRowCapacity(pairsForm ? "pairs" : "rates", tight, size, drawnPx || designPx);
+      // T134: a widget sized by rate rows (`lines`) is built to hold exactly that many; a preset counts what fits its drawn height.
+      const capacity = fixedLines || fxRowCapacity(pairsForm ? "pairs" : "rates", tight, size, drawnPx || (compact ? 120 : 240));
       const shown: Line[] = pairsForm ? pairs.slice(0, capacity) : quotes.slice(0, capacity).map(quote => ({ base, quote }));
       const bases = [...new Set(shown.map(line => line.base))];
       const snapshots = new Map(bases.map(from => [from, preview ? sample(from, shown.filter(line => line.base === from).map(line => line.quote)) : state?.fxRates?.[from]] as const));
       const online = preview || !!state?.connection.online;
       const good = [...snapshots.values()].filter(usable), measured = good.length > 0;
       const unavailable = bases.length > 0 && bases.every(from => snapshots.get(from)?.status === "unavailable");
-      const key = JSON.stringify([[...snapshots], shown, compact, tight, online, Math.floor(now / 60000)]);
+      const key = JSON.stringify([[...snapshots], shown, compact, tight, fixedLines, online, Math.floor(now / 60000)]);
       if (key === rendered) return; rendered = key;
       element.dataset.compact = String(compact); shownNow = shown;
       if (pairsForm) { element.dataset.few = String(shown.length <= 4); element.dataset.spacing = tight ? "compact" : "normal"; }
+      element.dataset.lines = String(fixedLines > 0);
       if (!pairsForm) { unit.textContent = `1 ${base}`; unit.title = fxName(base); }
       rows.hidden = !measured; message.hidden = measured;
       const old = measured && (!online || good.some(snapshot => snapshot.status === "stale"));
@@ -157,7 +159,7 @@ export const fxRatesWidget: WidgetType = {
         if (text(pairs) !== text(next)) { pairs = next.map(pair => ({ base: pair.base as FxCode, quote: pair.quote as FxCode })); draw(); }
       },
       spacing(next) { if (pairsForm && tight !== next) { tight = next; draw(); } },
-      heightRows(next) { const value = next > 2 ? next : 0; if (tallRows !== value) { tallRows = value; draw(); } },
+      lines(next) { const value = next ?? 0; if (fixedLines !== value) { fixedLines = value; draw(); } },
       destroy() { destroyed = true; observer?.disconnect(); clearTimeout(timer); document.removeEventListener?.("visibilitychange", visible); element.remove(); } };
   },
 };

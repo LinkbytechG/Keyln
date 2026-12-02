@@ -1,6 +1,6 @@
 import { PAGES_SIZE_BOUNDS, TIER_SPAN, sizeTiers, resolveSizeU, sizeToPx, THEME_CONTEXT, themeSizingFor, widgetPresetSpan, type SizeTier, type PagesSize, type PagesWidth, type PagesHeight } from "./sizing.js";
 export * from "./sizing.js";
-import { FX_MAX_HEIGHT_ROWS, parseFxPairs, parseFxSettings, type FxCode, type FxPair, type FxWant } from "./fx-rates.js";
+import { FX_LEGACY_MAX_ROWS, FX_MAX_LINES, parseFxPairs, parseFxSettings, type FxCode, type FxPair, type FxWant } from "./fx-rates.js";
 // Shared configuration and protocol rules for the Mac Host and the web client.
 export const icons = { app: "App window", spark: "Search", play: "Play", bolt: "Command",
   calculator: "Calculator", scan: "Screenshot", code: "Code", lock: "Lock", moon: "Moon", volume: "Volume",
@@ -185,8 +185,8 @@ export const MAX_WIDGET_TEXT = 80;
 // T128 (ADR-112): an `fx-rates` widget also carries `base` and `quotes` (its currencies); no other display widget has them. Old runtimes reject the kind, so remove FX widgets before rolling back.
 // T132 (ADR-116): the "pairs" form carries `pairs` instead (each row its own base). Old runtimes reject the form, so switch such widgets to Rates before rolling back.
 // T133 (ADR-117): a pairs widget may also say `spacing: "compact"` (tighter rows, title and footer); absent means the normal spacing.
-// T134 (ADR-118): an exchange-rate widget taller than L carries `rows` (3-6 whole key rows) with size "L"; M and L carry none.
-export interface DisplayWidget { id: string; kind: DisplayKind; size: SizeTier; form: string; text?: string; base?: FxCode; quotes?: FxCode[]; pairs?: FxPair[]; spacing?: "compact"; rows?: number }
+// T134 (ADR-118): an exchange-rate widget sized by rate rows carries `lines` (1-16) with size "L"; the M and L presets carry none.
+export interface DisplayWidget { id: string; kind: DisplayKind; size: SizeTier; form: string; text?: string; base?: FxCode; quotes?: FxCode[]; pairs?: FxPair[]; spacing?: "compact"; lines?: number }
 // T88 (ADR-083): a blank is an empty place of one size in the order. It has no label, icon, action or text and never runs anything.
 export interface BlankWidget { id: string; kind: "blank"; size: SizeTier }
 export type FlatWidget = Component | DisplayWidget | BlankWidget;
@@ -890,7 +890,7 @@ function parseFlat(value: unknown, context: WidgetContext, allowPages: boolean):
     return { id, kind: "blank", size: sizeTier(obj.size) };
   }
   if ((displayKinds as readonly unknown[]).includes(kind)) {
-    const display = kind as DisplayKind, obj = exact(value, ["id", "kind", "size", "form", ...(display === "text" ? ["text"] : []), ...(display === "fx-rates" ? [...(record(value).form === "pairs" ? ["pairs", ...(Object.hasOwn(record(value), "spacing") ? ["spacing"] : [])] : ["base", "quotes"]), ...(Object.hasOwn(record(value), "rows") ? ["rows"] : [])] : [])]);
+    const display = kind as DisplayKind, obj = exact(value, ["id", "kind", "size", "form", ...(display === "text" ? ["text"] : []), ...(display === "fx-rates" ? [...(record(value).form === "pairs" ? ["pairs", ...(Object.hasOwn(record(value), "spacing") ? ["spacing"] : [])] : ["base", "quotes"]), ...(["lines", "rows"] as const).filter(key => Object.hasOwn(record(value), key))] : [])]);
     if (display === "clock") {
       if (obj.form !== "time" && obj.form !== "time-date") throw new Fault("INVALID_INPUT", "Choose a form for the clock widget.");
       sizeTier(obj.size);
@@ -900,8 +900,13 @@ function parseFlat(value: unknown, context: WidgetContext, allowPages: boolean):
     if ((display === "codex-usage" || display === "claude-usage") && obj.size !== "M" && obj.size !== "L") throw new Fault("INVALID_INPUT", "Subscription widgets use Compact (M) or Standard (L).");
     if (display === "fx-rates") {
       if (obj.size !== "M" && obj.size !== "L") throw new Fault("INVALID_INPUT", "Exchange rates use Compact (M) or Standard (L).");
-      if (obj.rows !== undefined && (obj.size !== "L" || !Number.isInteger(obj.rows) || (obj.rows as number) < 3 || (obj.rows as number) > FX_MAX_HEIGHT_ROWS)) throw new Fault("INVALID_INPUT", `A taller exchange-rate widget is 3–${FX_MAX_HEIGHT_ROWS} key rows high.`);
-      const tall = obj.rows === undefined ? {} : { rows: obj.rows as number };
+      if (obj.lines !== undefined && obj.rows !== undefined) throw new Fault("INVALID_INPUT", "An exchange-rate widget has one height.");
+      if (obj.lines !== undefined && (obj.size !== "L" || !Number.isInteger(obj.lines) || (obj.lines as number) < 1 || (obj.lines as number) > FX_MAX_LINES)) throw new Fault("INVALID_INPUT", `An exchange-rate widget shows 1–${FX_MAX_LINES} rows.`);
+      // The first T134 build's key-row height (`rows`, 3-6) becomes a height that fits every currency the widget lists.
+      if (obj.rows !== undefined && (obj.size !== "L" || !Number.isInteger(obj.rows) || (obj.rows as number) < 3 || (obj.rows as number) > FX_LEGACY_MAX_ROWS)) throw new Fault("INVALID_INPUT", "Choose how many rows the exchange-rate widget shows.");
+      const listed = Array.isArray(obj.pairs) ? obj.pairs.length : Array.isArray(obj.quotes) ? obj.quotes.length : 1;
+      const lines = obj.lines !== undefined ? obj.lines as number : obj.rows !== undefined ? Math.max(1, Math.min(FX_MAX_LINES, listed)) : undefined;
+      const tall = lines === undefined ? {} : { lines };
       if (obj.form === "pairs") {
         let pairs: FxPair[]; try { pairs = parseFxPairs(obj.pairs); } catch (error) { throw new Fault("INVALID_INPUT", (error as Error).message); }
         if (obj.spacing !== undefined && obj.spacing !== "compact") throw new Fault("INVALID_INPUT", "Choose normal or compact spacing.");

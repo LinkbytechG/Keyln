@@ -1,4 +1,4 @@
-import { FX_MAX_HEIGHT_ROWS } from "../../packages/contracts/fx-rates.js";
+import { FX_MAX_LINES } from "../../packages/contracts/fx-rates.js";
 import { Fault, isBlank, isPages, locate, MAX_WIDGETS, widgetSpan, type BlankWidget, type Config, type FlatWidget, type PagesWidget, type SizeTier, type Widget } from "../../packages/contracts/index.js";
 
 // T65: arrays are the one shared order. These pure operations never save or place geometry.
@@ -151,20 +151,18 @@ export function resizeWidget(config: Config, id: string, size: SizeTier): Config
   if (isPages(widget)) throw new Fault("INVALID_INPUT", "Pages fill the available area automatically.");
   if (widget.kind === "clock" && size !== "M") throw new Fault("INVALID_INPUT", "Clock has a fixed size.");
   widget.size = size;
-  // T134: a preset size replaces a taller height.
-  if ("rows" in widget) delete widget.rows;
+  // T134: a preset size replaces a height sized by rate rows.
+  if ("lines" in widget) delete widget.lines;
   return next;
 }
-/** T134 (ADR-118): the exchange-rate widget's height in whole key rows: 1 is M, 2 is L, 3-6 are an L widget with `rows`. */
-export function setWidgetRows(config: Config, id: string, rows: number): Config {
+/** T134 (ADR-118): size the exchange-rate widget to exactly `lines` rate rows (1-16): an L widget with `lines`. */
+export function setWidgetLines(config: Config, id: string, lines: number): Config {
   const next = copy(config), { widget } = target(next, id);
-  if (isPages(widget) || widget.kind !== "fx-rates") throw new Fault("INVALID_INPUT", "Only the exchange rates widget can be made taller.");
-  if (!Number.isInteger(rows) || rows < 1 || rows > FX_MAX_HEIGHT_ROWS) throw new Fault("INVALID_INPUT", `Choose a height of 1–${FX_MAX_HEIGHT_ROWS} key rows.`);
-  widget.size = rows === 1 ? "M" : "L";
-  if (rows > 2) widget.rows = rows; else delete widget.rows;
+  if (isPages(widget) || widget.kind !== "fx-rates") throw new Fault("INVALID_INPUT", "Only the exchange rates widget is sized by its rows.");
+  if (!Number.isInteger(lines) || lines < 1 || lines > FX_MAX_LINES) throw new Fault("INVALID_INPUT", `Choose 1–${FX_MAX_LINES} rows.`);
+  widget.size = "L"; widget.lines = lines;
   return next;
 }
-export const widgetRows = (widget: { size: string; rows?: number }): number => widget.rows ?? (widget.size === "M" ? 1 : 2);
 export function moveToPage(config: Config, id: string, pagesId: string, pageId: string): Config {
   if (sameContainer(containerOf(config, id) ?? {}, { pagesId, pageId })) throw new Fault("INVALID_INPUT", "This component is already on that page.");
   return moveWidget(config, id, { pagesId, pageId }, resolve(config, { pagesId, pageId }).length);

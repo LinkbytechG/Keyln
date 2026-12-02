@@ -2,8 +2,8 @@ import { NARROW_MAX_WIDTH, isBlank, isPages, locate, widgetSpan, widgetPresetSpa
 import { actionDescription, actionMeta, appearance, setKeyIcon, styleKey } from "./presentation.js";
 import { shortStatus, tileStatus } from "./themes.js";
 import { draggedPagesSize, flowLayout, fractionalContentSize, insertionAt, isSmallKey, snapPagesGridU, type Box, type PagesResizeAxis } from "./page-view.js";
-import { moveWidget, swapWidgets, planEmptyDrop, containerWidgets, widgetRows, type Container } from "./page-layout.js";
-import { FX_MAX_HEIGHT_ROWS } from "../../packages/contracts/fx-rates.js";
+import { moveWidget, swapWidgets, planEmptyDrop, containerWidgets, type Container } from "./page-layout.js";
+import { FX_MAX_LINES, fxLineGeometry } from "../../packages/contracts/fx-rates.js";
 import type { MoveMode } from "./move-mode.js";
 import type { DeskState } from "./widgets/state.js";
 import type { WidgetInstance } from "./widgets/registry.js";
@@ -322,11 +322,12 @@ export function createControlDesk(options: Options) {
     previewPagesDrag();
     if (pagesDrag) resizeScrollTimer = setTimeout(scrollPagesDrag, 32);
   }
-  // T134 (ADR-118): the exchange-rate widget's height handle, a sibling drawn on the middle of its bottom edge (like the "−" at its corner). A drag changes the
-  // height by whole key rows (1 = M, 2 = L, up to FX_MAX_HEIGHT_ROWS); arrow keys change it by one row. It shares the editor's resize session with Pages.
+  // T134 (ADR-118): the exchange-rate widget's height handle, a sibling drawn on the middle of its bottom edge (like the "−" at its corner). A drag sizes the
+  // widget to whole rate rows (1-FX_MAX_LINES): it starts from the rows it shows now, so the first move already fits them with no blank space below. Arrow keys
+  // change it by one row. It shares the editor's resize session with Pages.
   interface RowsDrag { id: string; pointerId: number; y: number; point: number; scrollY: number; start: number; pitch: number; rows: number }
   let rowsDrag: RowsDrag | undefined, rowsScrollTimer: ReturnType<typeof setTimeout> | undefined;
-  const clampRows = (value: number) => Math.max(1, Math.min(FX_MAX_HEIGHT_ROWS, value));
+  const clampRows = (value: number) => Math.max(1, Math.min(FX_MAX_LINES, value));
   function finishRowsResize(commit: boolean) {
     const done = rowsDrag; if (!done) return;
     rowsDrag = undefined; clearTimeout(rowsScrollTimer); rowsScrollTimer = undefined; delete options.grid.dataset.resizing;
@@ -334,7 +335,7 @@ export function createControlDesk(options: Options) {
     suppressClickUntil = Date.now() + 350; gridKey = ""; fitted = "";
     options.onPagesResizeEnd?.(commit);
   }
-  // The finger's travel plus how far the canvas scrolled since the press, in whole rows.
+  // The finger's travel plus how far the canvas scrolled since the press, in rate rows. The first move always applies, so the height snaps to the rows.
   function previewRowsDrag() {
     const drag = rowsDrag; if (!drag) return;
     const next = clampRows(drag.start + Math.round((drag.point - drag.y + options.frame.scrollTop - drag.scrollY) / drag.pitch));
@@ -348,30 +349,38 @@ export function createControlDesk(options: Options) {
     options.frame.scrollTop += step; previewRowsDrag();
     if (rowsDrag) rowsScrollTimer = setTimeout(scrollRowsDrag, 32);
   }
+  // The rows a widget shows now: its own `lines`, else the rows drawn in it, else what it lists.
+  function shownRows(widget: Extract<Widget, { form: string }>, wrapper: HTMLElement): number {
+    if (widget.lines) return widget.lines;
+    const drawn = typeof wrapper.querySelectorAll === "function" ? wrapper.querySelectorAll(".fx-row").length : 0;
+    return clampRows(drawn || (widget.pairs?.length ?? widget.quotes?.length ?? 1));
+  }
   function rowsHandle(widget: Extract<Widget, { form: string }>, wrapper: HTMLElement, rect: { x: number; y: number; w: number; h: number }): HTMLButtonElement {
-    const handle = document.createElement("button"), grip = span("rows-resize-grip"), rows = widgetRows(widget);
+    const handle = document.createElement("button"), grip = span("rows-resize-grip");
     handle.type = "button"; handle.className = "rows-resize-handle"; handle.dataset.rowsFor = widget.id;
-    handle.setAttribute("aria-label", `Exchange rates height, ${rows} key ${rows === 1 ? "row" : "rows"}. Arrow keys change it by one row.`);
-    handle.title = "Drag to change the height by whole key rows. Arrow keys: one row. Esc cancels a drag.";
+    handle.setAttribute("aria-label", widget.lines ? `Exchange rates height, ${widget.lines} ${widget.lines === 1 ? "row" : "rows"}. Arrow keys add or remove a row.` : "Exchange rates height. Drag or use the arrow keys to fit it to its rows.");
+    handle.title = "Drag to add or remove a row. Arrow keys: one row. Esc cancels a drag.";
     grip.setAttribute("aria-hidden", "true"); handle.append(grip); place(handle, rect);
     handle.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); });
     handle.addEventListener("contextmenu", event => { event.preventDefault(); event.stopPropagation(); });
     handle.addEventListener("pointerdown", event => {
       event.stopPropagation();
       if (!current?.editing || current.sending || !event.isPrimary || event.button !== 0 || lifted || pagesDrag || rowsDrag || options.locked?.()) return;
-      const box = wrapper.getBoundingClientRect(); if (box.height <= 0) return;
+      const box = wrapper.getBoundingClientRect(); if (box.width <= 0 || box.height <= 0) return;
       event.preventDefault(); clearEditPress();
       if (!options.onRowsResizeStart?.(widget.id)) return;
-      // One key row is the widget's height per row plus the gap between rows.
-      rowsDrag = { id: widget.id, pointerId: event.pointerId, y: event.clientY, point: event.clientY, scrollY: options.frame.scrollTop, start: rows, pitch: (box.height + gapPx()) / rows, rows };
+      // One rate row in px: its u height times the canvas scale (the widget is 240u plus one gap wide).
+      const scale = Math.max(0.1, (box.width - gapPx()) / 240), pitch = fxLineGeometry(widget.form, widget.spacing === "compact").row * scale;
+      rowsDrag = { id: widget.id, pointerId: event.pointerId, y: event.clientY, point: event.clientY, scrollY: options.frame.scrollTop, start: shownRows(widget, wrapper), pitch, rows: 0 };
       options.grid.dataset.resizing = "true";
     });
     handle.addEventListener("keydown", event => {
       if (!current?.editing || pagesDrag || rowsDrag || lifted || options.locked?.() || event.altKey || event.ctrlKey || event.metaKey) return;
-      const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0, next = clampRows(rows + step);
+      const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
       if (!step) return;
       event.preventDefault(); event.stopPropagation();
-      if (next === rows || !options.onRowsResizeStart?.(widget.id)) return;
+      const now = shownRows(widget, wrapper), next = clampRows(now + step);
+      if ((next === now && widget.lines) || !options.onRowsResizeStart?.(widget.id)) return;
       options.onRowsResizePreview?.(widget.id, next); options.onPagesResizeEnd?.(true);
       if (typeof options.grid.querySelector === "function") options.grid.querySelector<HTMLElement>(`[data-rows-for="${widget.id}"]`)?.focus();
     });
@@ -950,7 +959,7 @@ export function createControlDesk(options: Options) {
     if (widget.kind === "text") held.instance.words?.(widget.text ?? "");
     if (widget.kind === "fx-rates" && widget.base && widget.quotes) held.instance.currencies?.(widget.base, widget.quotes);
     if (widget.kind === "fx-rates" && widget.pairs) held.instance.pairs?.(widget.pairs);
-    if (widget.kind === "fx-rates") { held.instance.spacing?.(widget.spacing === "compact"); held.instance.heightRows?.(widget.rows ?? (widget.size === "M" ? 1 : 2)); }
+    if (widget.kind === "fx-rates") { held.instance.spacing?.(widget.spacing === "compact"); held.instance.lines?.(widget.lines); }
     held.instance.preset?.(widget.size);
     return held.instance;
   }

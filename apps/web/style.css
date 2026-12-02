@@ -1795,6 +1795,10 @@ dialog.approval-overlay{margin:0;border:0;width:100%;height:100%;max-width:none;
 .w-fx[data-interactive=true] .fx-row:active{background:color-mix(in srgb,var(--text) 10%,transparent)}
 .w-fx[data-interactive=true] .fx-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 @media(prefers-reduced-motion:reduce){.w-fx[data-interactive=true] .fx-row{transition:none}}
+/* T134 (ADR-118): a widget sized by its rows is drawn at the canvas scale, so its rows share the height instead of keeping a fixed px height (compact rows would
+   otherwise run into the footer when the canvas is drawn below 1px per u). */
+.w-fx[data-lines=true] .fx-rows,.w-fx[data-lines=true][data-form=pairs][data-spacing=compact] .fx-rows{flex:1 1 auto}
+.w-fx[data-lines=true][data-form=pairs][data-spacing=compact] .fx-pair{flex:1 1 0;height:auto}
 /* The shared dialog style sets a fixed 80dvh height for long lists; the history is as tall as its content (fit-content: "auto" would stretch a modal dialog to the screen) and scrolls only on a short screen. */
 dialog.fx-history{width:min(720px,calc(100vw - 32px));height:fit-content;overflow:auto;padding:12px 20px 20px}
 .fx-history::backdrop{background:color-mix(in srgb,var(--bg) 70%,transparent)}
@@ -1833,6 +1837,8 @@ dialog.fx-history{width:min(720px,calc(100vw - 32px));height:fit-content;overflo
 .fx-field{display:grid;gap:4px;margin-top:10px}
 .fx-quotes{list-style:none;margin:0 0 4px;padding:0;display:grid;gap:6px}
 .fx-quote-row{display:grid;grid-template-columns:minmax(0,1fr) var(--ctl-h) var(--ctl-h) auto;gap:6px;align-items:center}
+.fx-lines{display:flex;align-items:center;gap:8px}
+.fx-lines output{min-width:3.5em;text-align:center;font-variant-numeric:tabular-nums}
 .fx-pair-add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 .fx-quote-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 @media(max-width:600px){.fx-quote-row{grid-template-columns:minmax(0,1fr) var(--ctl-h) var(--ctl-h)}.fx-quote-row .pages-row-button:last-child{grid-column:1 / -1}}

@@ -5,7 +5,7 @@ import { appearance, setIcon, type SymbolName } from "./presentation.js";
 import { createWorkflowEditor } from "./workflows.js";
 import { createLayoutTools } from "./layout-tools.js";
 import type { LibraryRequest } from "./icon-library.js";
-import { addPage, addWidget, addWidgetAt, containerWidgets, containerOf, moveWidget, movePage, removePage, removeWidget, replaceBlank, setWidgetRows, widgetRows, type Container } from "./page-layout.js";
+import { addPage, addWidget, addWidgetAt, containerWidgets, containerOf, moveWidget, movePage, removePage, removeWidget, replaceBlank, setWidgetLines, type Container } from "./page-layout.js";
 import { createWidgetSettings } from "./widget-settings.js";
 import { createCardMover } from "./card-move.js";
 import { tiersFor, PAGES_PRESETS, type LibrarySpec } from "./library.js";
@@ -151,8 +151,8 @@ export function createConfigurationEditor(options: Options) {
   function previewRowsResize(id: string, rows: number) {
     if (!draft || pagesResize?.id !== id) return;
     const widget = locate(draft, id)?.widget;
-    if (!widget || isPages(widget) || widget.kind !== "fx-rates" || widgetRows(widget) === rows) return;
-    try { applyDraft(setWidgetRows(draft, id, rows), id, pagesResize.coalesce); } catch { /* Out of range: the handle clamps, so nothing to show. */ }
+    if (!widget || isPages(widget) || widget.kind !== "fx-rates" || widget.lines === rows) return;
+    try { applyDraft(setWidgetLines(draft, id, rows), id, pagesResize.coalesce); } catch { /* Out of range: the handle clamps, so nothing to show. */ }
   }
   function previewPagesResize(id: string, size: PagesSize) {
     if (!draft || pagesResize?.id !== id) return;

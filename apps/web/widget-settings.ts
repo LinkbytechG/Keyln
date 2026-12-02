@@ -1,8 +1,8 @@
 import { PAGES_SIZE_BOUNDS, DEFAULT_PAGES_SIZE, MAX_PAGES_COLUMNS, NARROW_MAX_WIDTH, pagesWidthPercent, DISPLAY_FORMS, isPages, locate, type Config, type DisplayWidget, type PagesWidget, type PagesSize, type Widget } from "../../packages/contracts/index.js";
-import { FX_CURRENCIES, FX_MAX_HEIGHT_ROWS, FX_MAX_PAIRS, FX_MAX_QUOTES, fxName, fxPairsOf, fxRatesOf, type FxCode, type FxPair } from "../../packages/contracts/fx-rates.js";
+import { FX_CURRENCIES, FX_MAX_LINES, FX_MAX_PAIRS, FX_MAX_QUOTES, fxName, fxPairsOf, fxRatesOf, type FxCode, type FxPair } from "../../packages/contracts/fx-rates.js";
 import { fxPickerSearch } from "./fx-search.js";
 import { enhanceSelect } from "./select-menu.js";
-import { renamePage, resizeWidget, rebuildPagesColumns, setWidgetRows, widgetRows } from "./page-layout.js";
+import { renamePage, resizeWidget, rebuildPagesColumns, setWidgetLines } from "./page-layout.js";
 import { flowLayout } from "./page-view.js";
 import { WIDGET_TYPES, tierAfterFormChange } from "./library.js";
 import type { PagesColumnsInfo } from "./console.js";
@@ -238,18 +238,17 @@ export function createWidgetSettings(options: Options) {
     }));
     el("fx-pair-note").textContent = full ? `Up to ${FX_MAX_PAIRS} pairs. Remove one to add another.` : "";
   }
-  // T134 (ADR-118): the exchange-rate widget's height in whole key rows (1 = M, 2 = L). The canvas handle on its bottom edge does the same.
-  const heightButtons = Array.from({ length: FX_MAX_HEIGHT_ROWS }, (_, index) => {
-    const rows = index + 1, button = document.createElement("button");
-    button.type = "button"; button.className = "form-choice"; button.dataset.rows = String(rows); button.textContent = String(rows);
-    button.setAttribute("aria-label", `${rows} key ${rows === 1 ? "row" : "rows"} high`); button.setAttribute("aria-pressed", "false");
-    button.addEventListener("click", () => {
-      const widget = display(), config = options.view(); if (!widget || widget.kind !== "fx-rates" || !config || !options.editable() || widgetRows(widget) === rows) return;
-      try { options.apply(setWidgetRows(config, widget.id, rows), widget.id); el("display-message").textContent = ""; } catch (error) { el("display-message").textContent = (error as Error).message; }
-    });
-    return button;
-  });
-  el("fx-heights").replaceChildren(...heightButtons);
+  // T134 (ADR-118): how many rate rows the exchange-rate widget is sized for (− and +, 1-16). A widget still on M or L counts from what it lists. The canvas
+  // handle on its bottom edge does the same by dragging.
+  const linesOf = (widget: DisplayWidget) => widget.lines ?? Math.max(1, Math.min(FX_MAX_LINES, widget.pairs?.length ?? widget.quotes?.length ?? 1));
+  function stepLines(step: number) {
+    const widget = display(), config = options.view(); if (!widget || widget.kind !== "fx-rates" || !config || !options.editable()) return;
+    const next = Math.max(1, Math.min(FX_MAX_LINES, linesOf(widget) + step));
+    if (widget.lines === next) return;
+    try { options.apply(setWidgetLines(config, widget.id, next), widget.id); el("display-message").textContent = ""; } catch (error) { el("display-message").textContent = (error as Error).message; }
+  }
+  el("fx-lines-less").addEventListener("click", () => stepLines(-1));
+  el("fx-lines-more").addEventListener("click", () => stepLines(1));
   el("pages-add").addEventListener("click", () => { const widget = pages(); if (widget && options.editable()) options.pages.add(widget.id); });
   function pageRows(widget: PagesWidget) {
     const key = JSON.stringify([widget.id, widget.pages.map(page => page.id)]);
@@ -316,7 +315,12 @@ export function createWidgetSettings(options: Options) {
         el("display-form-field").hidden = DISPLAY_FORMS[widget.kind].length < 2;
         el("display-text-field").hidden = widget.kind !== "text";
         el("fx-height-field").hidden = widget.kind !== "fx-rates";
-        if (widget.kind === "fx-rates") for (const button of heightButtons) { button.setAttribute("aria-pressed", String(Number(button.dataset.rows) === widgetRows(widget))); button.disabled = saving; }
+        if (widget.kind === "fx-rates") {
+          const lines = widget.lines;
+          el("fx-lines-value").textContent = lines ? `${lines} ${lines === 1 ? "row" : "rows"}` : "Fixed size";
+          el<HTMLButtonElement>("fx-lines-less").disabled = saving || lines === 1;
+          el<HTMLButtonElement>("fx-lines-more").disabled = saving || lines === FX_MAX_LINES;
+        }
         const fxWidget = fx();
         el("fx-settings").hidden = !fxWidget;
         if (fxWidget) fxRows(fxWidget, saving); else fxKey = "";

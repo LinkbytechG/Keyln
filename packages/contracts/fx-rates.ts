@@ -78,8 +78,16 @@ export function parseFxSettings(base: unknown, quotes: unknown): { base: FxCode;
 }
 // T132 (ADR-116): the "pairs" form lists independent pairs, each with its own base (1 USD = … CNY, 1 MOP = … CNY). Up to eight; the "rates" form keeps one base and six quotes.
 export const FX_MAX_PAIRS = 16;
-// T134 (ADR-118): the widget's height in whole key rows. 1 and 2 are the M and L presets; 3-6 are saved as `rows` on an L widget.
-export const FX_MAX_HEIGHT_ROWS = 6;
+// T134 (ADR-118, revised): the widget's height counts exchange-rate rows (`lines`), not key rows: it is exactly its title, that many rows and its footer, so a drag
+// adds or removes one rate. The u values match the CSS at the 240u width (1u = 1px there): padding, title and footer, then one row.
+export const FX_MAX_LINES = 16;
+const FX_GEOMETRY = { rates: { overhead: 82, row: 32 }, pairs: { overhead: 80, row: 28 }, compact: { overhead: 45, row: 22 } } as const;
+export function fxLineGeometry(form: string, compactSpacing: boolean): { overhead: number; row: number } {
+  return form === "pairs" ? (compactSpacing ? FX_GEOMETRY.compact : FX_GEOMETRY.pairs) : FX_GEOMETRY.rates;
+}
+export const fxHeightU = (form: string, compactSpacing: boolean, lines: number): number => { const g = fxLineGeometry(form, compactSpacing); return g.overhead + lines * g.row; };
+// The first T134 build saved a height in whole key rows (`rows`, 3-6). A layout that still has it is read as fitting every currency it lists.
+export const FX_LEGACY_MAX_ROWS = 6;
 export interface FxPair { base: FxCode; quote: FxCode }
 export const FX_DEFAULT_PAIRS: readonly FxPair[] = [{ base: "USD", quote: "CNY" }, { base: "USD", quote: "HKD" }, { base: "EUR", quote: "USD" }];
 /** The pairs form's choice. Strict: known codes only, 1-8 pairs, no pair twice, never a currency against itself. Throws a plain Error (the layout parser turns it into a Fault). */

@@ -1,3 +1,4 @@
+import { fxHeightU } from "./fx-rates.js";
 // T68: design sizes are integer u; one standard key is 120 × 120u.
 // Measured containers and theme gaps can be fractional u. Only the final boundary converts to CSS px.
 export const STANDARD_KEY_U = 120;
@@ -74,13 +75,16 @@ export function resolveSizeU(request: SizeRequest, context: SizingContext): Size
   // A grid preset's logical occupancy includes the gaps between the standard keys it crosses.
   return { w: size.w + (size.w / STANDARD_KEY_U - 1) * context.gapU, h: size.h + (size.h / STANDARD_KEY_U - 1) * context.gapU };
 }
-// T134 (ADR-118): a grid widget may be taller than its preset by whole key rows (`rows`, the exchange-rate widget only); its width stays the preset's.
-const tallerU = (preset: SizeU, rows: number | undefined): SizeU => rows !== undefined && Number.isInteger(rows) && rows >= 1 ? { w: preset.w, h: rows * STANDARD_KEY_U } : preset;
-export function resolveWidgetSizeU(widget: { kind: string; form?: string; size?: SizeTier | PagesSize; rows?: number }, context: SizingContext): SizeU {
+// T134 (ADR-118): an exchange-rate widget with `lines` is as tall as that many rate rows (fxHeightU), not a whole number of key rows; its width stays the preset's.
+type Lined = { kind: string; form?: string; lines?: number; spacing?: string };
+const linedU = (widget: Lined): number | undefined => widget.kind === "fx-rates" && widget.lines !== undefined && Number.isInteger(widget.lines) && widget.lines >= 1 ? fxHeightU(widget.form ?? "rates", widget.spacing === "compact", widget.lines) : undefined;
+export function resolveWidgetSizeU(widget: { kind: string; form?: string; size?: SizeTier | PagesSize; lines?: number; spacing?: string }, context: SizingContext): SizeU {
   const definition = sizingFor(widget.kind, widget.form);
   if ((definition.policy === "grid-preset" || definition.policy === "exact")) {
     if (!widget.size || typeof widget.size !== "string") throw new Error("Choose a size preset.");
-    return resolveSizeU({ policy: definition.policy, size: definition.policy === "grid-preset" ? tallerU(definition.presets[widget.size], widget.rows) : definition.presets[widget.size] }, context);
+    const h = definition.policy === "grid-preset" ? linedU(widget) : undefined;
+    if (h !== undefined) { const width = resolveSizeU({ policy: "grid-preset", size: definition.presets[widget.size] }, context).w; return { w: width, h }; }
+    return resolveSizeU({ policy: definition.policy, size: definition.presets[widget.size] }, context);
   }
   if (definition.policy === "fill-container") {
     if (!widget.size || typeof widget.size === "string") return resolveSizeU({ policy: "fill-container" }, context);
@@ -93,14 +97,16 @@ export function resolveWidgetSizeU(widget: { kind: string; form?: string; size?:
 const cssPx = (value: number): number => Math.abs(value - Math.round(value)) < 1e-9 ? Math.round(value) : value;
 export const sizeToPx = (size: SizeU, context: SizingContext): SizeU => ({ w: cssPx(size.w * context.pxPerU), h: cssPx(size.h * context.pxPerU) });
 export const rectToPx = (rect: RectU, context: SizingContext): RectU => ({ x: cssPx(rect.x * context.pxPerU), y: cssPx(rect.y * context.pxPerU), ...sizeToPx(rect, context) });
-export function widgetPresetU(widget: { kind: string; form?: string; size?: SizeTier; rows?: number }): SizeU {
+export function widgetPresetU(widget: { kind: string; form?: string; size?: SizeTier; lines?: number; spacing?: string }): SizeU {
   const definition = sizingFor(widget.kind, widget.form);
   if ((definition.policy !== "grid-preset" && definition.policy !== "exact") || !widget.size) throw new Error("This component has no grid preset.");
-  return definition.policy === "grid-preset" ? tallerU(definition.presets[widget.size], widget.rows) : definition.presets[widget.size];
+  const h = definition.policy === "grid-preset" ? linedU(widget) : undefined;
+  return h === undefined ? definition.presets[widget.size] : { w: definition.presets[widget.size].w, h };
 }
-export const widgetPresetSpan = (widget: { kind: string; form?: string; size?: SizeTier; rows?: number }) => {
+// Spans count whole cells: a widget sized by rate rows occupies every key row it reaches into.
+export const widgetPresetSpan = (widget: { kind: string; form?: string; size?: SizeTier; lines?: number; spacing?: string }) => {
   const size = widgetPresetU(widget);
-  return { cols: size.w / STANDARD_KEY_U, rows: size.h / STANDARD_KEY_U };
+  return { cols: Math.ceil(size.w / STANDARD_KEY_U - 1e-9), rows: Math.ceil(size.h / STANDARD_KEY_U - 1e-9) };
 };
 export const presetSpan = (tier: SizeTier) => ({ cols: PRESET_SIZES[tier].w / STANDARD_KEY_U, rows: PRESET_SIZES[tier].h / STANDARD_KEY_U });
 // Compatibility projections for old imports/migration. The integer-u presets above are the only hand-written dimensions.

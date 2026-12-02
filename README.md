@@ -2,6 +2,8 @@
 
 **Turn a tablet or phone into a touch console for your Mac.**
 
+![Keyln on a Surface tablet: app keys, Pages, a clock, quota widgets and exchange rates](docs/images/keyln.webp)
+
 Keyln runs a small server on your Mac. Open it in the browser of a tablet or phone on the same local network, pair the device once, and each key you place runs a Mac action: open an app, bring a window forward, send a keyboard shortcut, run a macOS Shortcut, run a Shell script you approved on the Mac, or a sequence of steps.
 
 There is no cloud service and no account. The Mac keeps everything in a private folder, and devices talk to it over HTTPS on your LAN.

@@ -113,3 +113,21 @@ test('T134 the canvas handle on the bottom edge: a drag snaps by whole key rows,
  saved=await f.saved();assert.equal(saved.rows,6,'clamped at six');
  assert.equal(f.count('execute'),0);
 });
+
+test('T134 a height drag keeps the same handle under the finger (the canvas re-fits, it is not rebuilt) and scrolls near the bottom edge',async t=>{
+ const f=await editing(t,pairsWidget()),{el}=f;
+ const wrapper=()=>find(el('button-grid'),n=>n.dataset?.widgetId==='fx'&&n.className==='canvas-widget');
+ wrapper().getBoundingClientRect=()=>({left:0,top:0,right:240,bottom:240,width:240,height:240,x:0,y:0});
+ const frame=el('grid-frame');frame.rect={left:0,top:0,width:1366,height:600};frame.scrollTop=0;
+ const ev=(values={})=>({pointerId:11,isPrimary:true,button:0,clientX:120,clientY:240,preventDefault(){},stopPropagation(){},...values});
+ const handle=f.handle();handle.emit('pointerdown',ev());
+ f.documentEvents.get('pointermove')(ev({clientY:240+130}));await f.drain();
+ assert.equal(f.handle(),handle,'the handle the finger pressed is still the one on the canvas');
+ // The finger rests near the bottom of the visible canvas: each 32ms the canvas scrolls 12px, and that travel counts toward the height.
+ f.documentEvents.get('pointermove')(ev({clientY:590}));await f.drain();
+ for(let i=0;i<30;i++){await f.fireTimer(32);}
+ assert.equal(frame.scrollTop,360);
+ f.documentEvents.get('pointerup')(ev({clientY:590}));await f.drain();
+ const saved=await f.saved();assert.equal(saved.rows,6,'(590 - 240 + 360) / about 126px per row = +6 rows, clamped at 6');
+ assert.notEqual(f.handle(),handle,'after release the canvas is rebuilt with the final height');
+});

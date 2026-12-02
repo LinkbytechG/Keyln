@@ -324,14 +324,29 @@ export function createControlDesk(options: Options) {
   }
   // T134 (ADR-118): the exchange-rate widget's height handle, a sibling drawn on the middle of its bottom edge (like the "−" at its corner). A drag changes the
   // height by whole key rows (1 = M, 2 = L, up to FX_MAX_HEIGHT_ROWS); arrow keys change it by one row. It shares the editor's resize session with Pages.
-  interface RowsDrag { id: string; pointerId: number; y: number; start: number; pitch: number; rows: number }
-  let rowsDrag: RowsDrag | undefined;
+  interface RowsDrag { id: string; pointerId: number; y: number; point: number; scrollY: number; start: number; pitch: number; rows: number }
+  let rowsDrag: RowsDrag | undefined, rowsScrollTimer: ReturnType<typeof setTimeout> | undefined;
   const clampRows = (value: number) => Math.max(1, Math.min(FX_MAX_HEIGHT_ROWS, value));
   function finishRowsResize(commit: boolean) {
     const done = rowsDrag; if (!done) return;
-    rowsDrag = undefined; delete options.grid.dataset.resizing;
-    suppressClickUntil = Date.now() + 350;
+    rowsDrag = undefined; clearTimeout(rowsScrollTimer); rowsScrollTimer = undefined; delete options.grid.dataset.resizing;
+    // The canvas was only re-fitted during the drag; rebuild it now so the widget and its handle reflect the final height.
+    suppressClickUntil = Date.now() + 350; gridKey = ""; fitted = "";
     options.onPagesResizeEnd?.(commit);
+  }
+  // The finger's travel plus how far the canvas scrolled since the press, in whole rows.
+  function previewRowsDrag() {
+    const drag = rowsDrag; if (!drag) return;
+    const next = clampRows(drag.start + Math.round((drag.point - drag.y + options.frame.scrollTop - drag.scrollY) / drag.pitch));
+    if (next !== drag.rows) { drag.rows = next; options.onRowsResizePreview?.(drag.id, next); }
+  }
+  // Like a Pages resize: near the top or bottom of the visible canvas it keeps scrolling, so a widget low on a full screen can still grow.
+  function scrollRowsDrag() {
+    rowsScrollTimer = undefined; const drag = rowsDrag; if (!drag) return;
+    const box = options.frame.getBoundingClientRect(), edge = 32, step = drag.point > box.bottom - edge ? 12 : drag.point < box.top + edge ? -12 : 0;
+    if (!step) return;
+    options.frame.scrollTop += step; previewRowsDrag();
+    if (rowsDrag) rowsScrollTimer = setTimeout(scrollRowsDrag, 32);
   }
   function rowsHandle(widget: Extract<Widget, { form: string }>, wrapper: HTMLElement, rect: { x: number; y: number; w: number; h: number }): HTMLButtonElement {
     const handle = document.createElement("button"), grip = span("rows-resize-grip"), rows = widgetRows(widget);
@@ -348,7 +363,7 @@ export function createControlDesk(options: Options) {
       event.preventDefault(); clearEditPress();
       if (!options.onRowsResizeStart?.(widget.id)) return;
       // One key row is the widget's height per row plus the gap between rows.
-      rowsDrag = { id: widget.id, pointerId: event.pointerId, y: event.clientY, start: rows, pitch: (box.height + gapPx()) / rows, rows };
+      rowsDrag = { id: widget.id, pointerId: event.pointerId, y: event.clientY, point: event.clientY, scrollY: options.frame.scrollTop, start: rows, pitch: (box.height + gapPx()) / rows, rows };
       options.grid.dataset.resizing = "true";
     });
     handle.addEventListener("keydown", event => {
@@ -416,9 +431,8 @@ export function createControlDesk(options: Options) {
     document.addEventListener("pointermove", event => {
       const rowsGesture = rowsDrag;
       if (rowsGesture && event.pointerId === rowsGesture.pointerId) {
-        event.preventDefault();
-        const next = clampRows(rowsGesture.start + Math.round((event.clientY - rowsGesture.y) / rowsGesture.pitch));
-        if (next !== rowsGesture.rows) { rowsGesture.rows = next; options.onRowsResizePreview?.(rowsGesture.id, next); }
+        event.preventDefault(); rowsGesture.point = event.clientY; previewRowsDrag();
+        if (rowsDrag && rowsScrollTimer === undefined) rowsScrollTimer = setTimeout(scrollRowsDrag, 32);
         return;
       }
       const drag = pagesDrag; if (!drag || event.pointerId !== drag.pointerId) return;
@@ -1055,7 +1069,8 @@ export function createControlDesk(options: Options) {
       const visible = config.widgets.map(widget => isPages(widget) ? { ...widget, pages: [shownPage(state, widget)], tabs: widget.pages.map(page => [page.id, page.name]) } : widget);
       let rebuilt = false;
       const nextGrid = JSON.stringify([config.revision, config.gridSize, visible, state.editing]);
-      if (pagesDrag && nextGrid !== gridKey) { gridKey = nextGrid; fitted = ""; }
+      // T134: a height drag on an exchange-rate widget is the same: rebuilding would replace the handle under the finger, and a touch on a removed node is cancelled.
+      if ((pagesDrag || rowsDrag) && nextGrid !== gridKey) { gridKey = nextGrid; fitted = ""; }
       if (nextGrid !== gridKey) {
         rebuilt = true;
         for (const surface of surfaces) if (surface.container.pagesId && surface.el.parentElement) {

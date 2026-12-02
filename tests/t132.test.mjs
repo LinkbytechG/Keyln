@@ -94,7 +94,7 @@ test('T132 Standard shows up to eight rows and Compact two; the CSS drops the la
  assert.equal(w.rows().length,8);
  w.preset('M');assert.equal(w.rows().length,2);assert.deepEqual(w.rows().map(r=>r.getAttribute('data-code')),['CNY','HKD']);
  const css=readFileSync('apps/web/style.css','utf8');
- for(let n=3;n<=8;n++)assert.match(css,new RegExp(`@container \\(max-height:\\d+px\\)\\{\\.fx-pair:nth-child\\(n\\+${n}\\)\\{display:none\\}\\}`),`a breakpoint hides row ${n} and later`);
+ for(let n=3;n<=8;n++)assert.match(css,new RegExp(`@container \\(max-height:\\d+px\\)\\{\\.w-fx\\[data-spacing=normal\\] \\.fx-pair:nth-child\\(n\\+${n}\\)\\{display:none\\}\\}`),`a breakpoint hides row ${n} and later (T133: normal spacing)`);
  assert.match(css,/\.w-fx\[data-form=pairs\] \.fx-head\{justify-content:center\}/);
  assert.match(css,/\.fx-change\[data-dir=down\]\{color:var\(--warn\)\}/,'a fall keeps the theme colour of the Rates form');
 });

@@ -38,6 +38,8 @@ function sample(base: FxCode, quotes: readonly FxCode[]): FxSnapshot {
 // T132 (ADR-116): the "pairs" form reads each row as a sentence, "1 USD = 6.6504 CNY", and every row may have its own base. Up to eight rows at Standard;
 // the CSS drops the last rows when the widget is shorter (the phone layout), so a row never shrinks below what a tap needs.
 export const FX_PAIR_ROWS = { M: 2, L: 8 } as const;
+// T133 (ADR-117): compact spacing has fixed 22px rows that do not stretch, so a Compact (M) widget has room for a third row.
+export const FX_PAIR_ROWS_COMPACT = { M: 3, L: 8 } as const;
 interface Line { base: FxCode; quote: FxCode }
 const usable = (snapshot: FxSnapshot | undefined): snapshot is FxSnapshot =>
   !!snapshot && snapshot.quotes.length > 0 && snapshot.date !== null && (snapshot.status === "ready" || snapshot.status === "stale" || snapshot.status === "loading");
@@ -52,7 +54,7 @@ export const fxRatesWidget: WidgetType = {
     const foot = make("div", { className: "fx-foot" });
     const element = make("div", { className: "w-fx", attrs: { role: "group", "aria-label": "Exchange rates", "data-form": pairsForm ? "pairs" : "rates" } }, make("div", { className: "fx-head" }, name, ...(pairsForm ? [] : [unit])), rows, message, foot);
     let state: DeskState | undefined, size: SizeTier = "L", destroyed = false, base: FxCode = FX_DEFAULT_BASE, quotes: FxCode[] = [...FX_DEFAULT_QUOTES], rendered = "";
-    let pairs: FxPair[] = FX_DEFAULT_PAIRS.map(pair => ({ ...pair }));
+    let pairs: FxPair[] = FX_DEFAULT_PAIRS.map(pair => ({ ...pair })), tight = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const preview = !!context.preview;
     let shownNow: Line[] = [];
@@ -91,16 +93,16 @@ export const fxRatesWidget: WidgetType = {
     function draw() {
       if (destroyed) return;
       const now = Date.now(), compact = size === "M";
-      const shown: Line[] = pairsForm ? pairs.slice(0, FX_PAIR_ROWS[compact ? "M" : "L"]) : quotes.slice(0, FX_ROWS[compact ? "M" : "L"]).map(quote => ({ base, quote }));
+      const shown: Line[] = pairsForm ? pairs.slice(0, (tight ? FX_PAIR_ROWS_COMPACT : FX_PAIR_ROWS)[compact ? "M" : "L"]) : quotes.slice(0, FX_ROWS[compact ? "M" : "L"]).map(quote => ({ base, quote }));
       const bases = [...new Set(shown.map(line => line.base))];
       const snapshots = new Map(bases.map(from => [from, preview ? sample(from, shown.filter(line => line.base === from).map(line => line.quote)) : state?.fxRates?.[from]] as const));
       const online = preview || !!state?.connection.online;
       const good = [...snapshots.values()].filter(usable), measured = good.length > 0;
       const unavailable = bases.length > 0 && bases.every(from => snapshots.get(from)?.status === "unavailable");
-      const key = JSON.stringify([[...snapshots], shown, compact, online, Math.floor(now / 60000)]);
+      const key = JSON.stringify([[...snapshots], shown, compact, tight, online, Math.floor(now / 60000)]);
       if (key === rendered) return; rendered = key;
       element.dataset.compact = String(compact); shownNow = shown;
-      if (pairsForm) element.dataset.few = String(shown.length <= 4);
+      if (pairsForm) { element.dataset.few = String(shown.length <= 4); element.dataset.spacing = tight ? "compact" : "normal"; }
       if (!pairsForm) { unit.textContent = `1 ${base}`; unit.title = fxName(base); }
       rows.hidden = !measured; message.hidden = measured;
       const old = measured && (!online || good.some(snapshot => snapshot.status === "stale"));
@@ -143,6 +145,7 @@ export const fxRatesWidget: WidgetType = {
         const text = (list: readonly { base: string; quote: string }[]) => list.map(pair => `${pair.base}/${pair.quote}`).join();
         if (text(pairs) !== text(next)) { pairs = next.map(pair => ({ base: pair.base as FxCode, quote: pair.quote as FxCode })); draw(); }
       },
+      spacing(next) { if (pairsForm && tight !== next) { tight = next; draw(); } },
       destroy() { destroyed = true; clearTimeout(timer); document.removeEventListener?.("visibilitychange", visible); element.remove(); } };
   },
 };

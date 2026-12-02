@@ -119,7 +119,7 @@ export function createWidgetSettings(options: Options) {
       target.form = form;
       // T132 (ADR-116): the exchange-rate forms keep different fields; switching carries the currencies over.
       if (target.kind === "fx-rates" && form === "pairs" && target.base && target.quotes) { target.pairs = fxPairsOf(target.base, target.quotes); delete target.base; delete target.quotes; }
-      else if (target.kind === "fx-rates" && form === "rates" && target.pairs) { const rates = fxRatesOf(target.pairs); target.base = rates.base; target.quotes = rates.quotes; delete target.pairs; }
+      else if (target.kind === "fx-rates" && form === "rates" && target.pairs) { const rates = fxRatesOf(target.pairs); target.base = rates.base; target.quotes = rates.quotes; delete target.pairs; delete target.spacing; }
       const tier = tierAfterFormChange(target.kind, form, target.size);
       options.apply(tier === target.size ? next : resizeWidget(next, widget.id, tier), widget.id);
       el("display-message").textContent = "";
@@ -199,7 +199,16 @@ export function createWidgetSettings(options: Options) {
     const code = pairTo.value as FxCode, from = fromCode; pairTo.value = "";
     if (code && from) setPairs(pairs => pairs.length >= FX_MAX_PAIRS || code === from || pairs.some(pair => pair.base === from && pair.quote === code) ? pairs : [...pairs, { base: from, quote: code }]);
   });
+  // T133 (ADR-117): compact spacing is saved on the widget only when it is on.
+  const pairCompact = el<HTMLInputElement>("fx-pair-compact");
+  pairCompact.addEventListener("change", () => {
+    const widget = fxPairsWidget(), config = options.view(); if (!widget || !config || !options.editable()) return;
+    const next = copy(config), target = locate(next, widget.id)!.widget as DisplayWidget;
+    if (pairCompact.checked) target.spacing = "compact"; else delete target.spacing;
+    options.apply(next, widget.id);
+  });
   function pairRows(widget: DisplayWidget, saving: boolean) {
+    pairCompact.checked = widget.spacing === "compact"; pairCompact.disabled = saving;
     const pairs = widget.pairs!;
     // "From" starts at the last pair's base for each widget and then keeps what the user chose.
     if (fromWidget !== widget.id || !fromCode) { fromWidget = widget.id; fromCode = pairs[pairs.length - 1]?.base ?? "USD"; }

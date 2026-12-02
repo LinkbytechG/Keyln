@@ -881,6 +881,7 @@ export function createControlDesk(options: Options) {
     if (widget.kind === "text") held.instance.words?.(widget.text ?? "");
     if (widget.kind === "fx-rates" && widget.base && widget.quotes) held.instance.currencies?.(widget.base, widget.quotes);
     if (widget.kind === "fx-rates" && widget.pairs) held.instance.pairs?.(widget.pairs);
+    if (widget.kind === "fx-rates") held.instance.spacing?.(widget.spacing === "compact");
     held.instance.preset?.(widget.size);
     return held.instance;
   }

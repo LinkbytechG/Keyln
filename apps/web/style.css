@@ -1776,12 +1776,26 @@ dialog.approval-overlay{margin:0;border:0;width:100%;height:100%;max-width:none;
 .fx-pair .fx-change{min-width:0;font-size:.86em}
 .w-fx[data-form=pairs][data-compact=true] .fx-pair{min-height:16px}
 /* The container is the content box: about 48px of title and footer, then 18px per row. */
-@container (max-height:191px){.fx-pair:nth-child(n+8){display:none}}
-@container (max-height:173px){.fx-pair:nth-child(n+7){display:none}}
-@container (max-height:155px){.fx-pair:nth-child(n+6){display:none}}
-@container (max-height:137px){.fx-pair:nth-child(n+5){display:none}}
-@container (max-height:119px){.fx-pair:nth-child(n+4){display:none}}
-@container (max-height:101px){.fx-pair:nth-child(n+3){display:none}}
+@container (max-height:191px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+8){display:none}}
+@container (max-height:173px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+7){display:none}}
+@container (max-height:155px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+6){display:none}}
+@container (max-height:137px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+5){display:none}}
+@container (max-height:119px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+4){display:none}}
+@container (max-height:101px){.w-fx[data-spacing=normal] .fx-pair:nth-child(n+3){display:none}}
+/* T133 (ADR-117): compact spacing, from the owner's draft (at the 240u size). The title sits near the top, rows keep a fixed 22px and do not stretch, and a small
+   centred footer sits on the bottom edge. About 32px of title and footer plus 22px per row; below 97px the footer is already hidden, so two rows still fit. */
+.w-fx[data-form=pairs][data-spacing=compact]{padding:6px 12px 4px}
+.w-fx[data-form=pairs][data-spacing=compact] .fx-head{min-height:0}
+.w-fx[data-form=pairs][data-spacing=compact] .fx-name{font-size:14px;line-height:1.2}
+.w-fx[data-form=pairs][data-spacing=compact] .fx-rows{flex:0 1 auto;margin-top:3px}
+.w-fx[data-form=pairs][data-spacing=compact] .fx-pair{flex:0 0 22px;height:22px;min-height:0;max-height:none;font-size:13px}
+.w-fx[data-form=pairs][data-spacing=compact] .fx-foot{margin-top:auto;padding-top:0;min-height:0;font-size:10px;line-height:1.25;text-align:center}
+@container (max-height:207px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+8){display:none}}
+@container (max-height:185px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+7){display:none}}
+@container (max-height:163px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+6){display:none}}
+@container (max-height:141px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+5){display:none}}
+@container (max-height:119px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+4){display:none}}
+@container (max-height:97px){.w-fx[data-spacing=compact] .fx-pair:nth-child(n+3){display:none}}
 /* T131 (ADR-115): a tap on a rate row opens the daily history (Use mode only; the widget sets data-interactive). The pressed state changes colour, never the layout. */
 .w-fx[data-interactive=true]{cursor:pointer}
 .w-fx[data-interactive=true] .fx-row{transition:background-color .12s ease}

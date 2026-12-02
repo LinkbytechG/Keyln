@@ -184,7 +184,8 @@ export const DISPLAY_FORMS: Readonly<Record<DisplayKind, readonly string[]>> = {
 export const MAX_WIDGET_TEXT = 80;
 // T128 (ADR-112): an `fx-rates` widget also carries `base` and `quotes` (its currencies); no other display widget has them. Old runtimes reject the kind, so remove FX widgets before rolling back.
 // T132 (ADR-116): the "pairs" form carries `pairs` instead (each row its own base). Old runtimes reject the form, so switch such widgets to Rates before rolling back.
-export interface DisplayWidget { id: string; kind: DisplayKind; size: SizeTier; form: string; text?: string; base?: FxCode; quotes?: FxCode[]; pairs?: FxPair[] }
+// T133 (ADR-117): a pairs widget may also say `spacing: "compact"` (tighter rows, title and footer); absent means the normal spacing.
+export interface DisplayWidget { id: string; kind: DisplayKind; size: SizeTier; form: string; text?: string; base?: FxCode; quotes?: FxCode[]; pairs?: FxPair[]; spacing?: "compact" }
 // T88 (ADR-083): a blank is an empty place of one size in the order. It has no label, icon, action or text and never runs anything.
 export interface BlankWidget { id: string; kind: "blank"; size: SizeTier }
 export type FlatWidget = Component | DisplayWidget | BlankWidget;
@@ -888,7 +889,7 @@ function parseFlat(value: unknown, context: WidgetContext, allowPages: boolean):
     return { id, kind: "blank", size: sizeTier(obj.size) };
   }
   if ((displayKinds as readonly unknown[]).includes(kind)) {
-    const display = kind as DisplayKind, obj = exact(value, ["id", "kind", "size", "form", ...(display === "text" ? ["text"] : []), ...(display === "fx-rates" ? (record(value).form === "pairs" ? ["pairs"] : ["base", "quotes"]) : [])]);
+    const display = kind as DisplayKind, obj = exact(value, ["id", "kind", "size", "form", ...(display === "text" ? ["text"] : []), ...(display === "fx-rates" ? (record(value).form === "pairs" ? ["pairs", ...(Object.hasOwn(record(value), "spacing") ? ["spacing"] : [])] : ["base", "quotes"]) : [])]);
     if (display === "clock") {
       if (obj.form !== "time" && obj.form !== "time-date") throw new Fault("INVALID_INPUT", "Choose a form for the clock widget.");
       sizeTier(obj.size);
@@ -900,7 +901,8 @@ function parseFlat(value: unknown, context: WidgetContext, allowPages: boolean):
       if (obj.size !== "M" && obj.size !== "L") throw new Fault("INVALID_INPUT", "Exchange rates use Compact (M) or Standard (L).");
       if (obj.form === "pairs") {
         let pairs: FxPair[]; try { pairs = parseFxPairs(obj.pairs); } catch (error) { throw new Fault("INVALID_INPUT", (error as Error).message); }
-        return { id, kind: display, size: obj.size, form: obj.form, pairs };
+        if (obj.spacing !== undefined && obj.spacing !== "compact") throw new Fault("INVALID_INPUT", "Choose normal or compact spacing.");
+        return { id, kind: display, size: obj.size, form: obj.form, pairs, ...(obj.spacing === "compact" ? { spacing: "compact" as const } : {}) };
       }
       let fx: ReturnType<typeof parseFxSettings>; try { fx = parseFxSettings(obj.base, obj.quotes); } catch (error) { throw new Fault("INVALID_INPUT", (error as Error).message); }
       return { id, kind: display, size: obj.size, form: obj.form, base: fx.base, quotes: fx.quotes };

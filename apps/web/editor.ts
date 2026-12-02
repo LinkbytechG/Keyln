@@ -1,4 +1,4 @@
-import { FX_DEFAULT_BASE, FX_DEFAULT_QUOTES } from "../../packages/contracts/fx-rates.js";
+import { FX_DEFAULT_BASE, FX_DEFAULT_PAIRS, FX_DEFAULT_QUOTES } from "../../packages/contracts/fx-rates.js";
 import { Fault, PAGES_SIZE_BOUNDS, gridSize, allComponents, findComponent, isBlank, isPages, locate, type Widget, parseAppearance, keyboardKeys, keyLabel, modifiers, label, icon, icons, keyColors, buttonColor, parseAction, parseConfig, splitView,
   validateShellArguments, shortcutLabel, exportItemFile, itemFileLayout, parseItemFile, type ItemFile, type AppInfo, type Component, type Config, type ConfigDocument, type PagesSize, type ScriptInfo, type ShortcutInfo, type SizeTier, type WindowInfo } from "../../packages/contracts/index.js";
 import { appearance, setIcon, type SymbolName } from "./presentation.js";
@@ -468,7 +468,11 @@ export function createConfigurationEditor(options: Options) {
     }
     const kind = spec.type as "clock" | "text" | "refresh" | "codex-usage" | "claude-usage" | "fx-rates";
     if (kind === "clock") return { id: `widget-${crypto.randomUUID()}`, kind, size: "M", form: "time" };
-    if (kind === "fx-rates") return { id: `widget-${crypto.randomUUID()}`, kind, size: tier === "M" ? "M" : "L", form: "rates", base: FX_DEFAULT_BASE, quotes: [...FX_DEFAULT_QUOTES] };
+    if (kind === "fx-rates") {
+      const size = tier === "M" ? "M" as const : "L" as const;
+      if (spec.form === "pairs") return { id: `widget-${crypto.randomUUID()}`, kind, size, form: "pairs", pairs: FX_DEFAULT_PAIRS.map(pair => ({ ...pair })) };
+      return { id: `widget-${crypto.randomUUID()}`, kind, size, form: "rates", base: FX_DEFAULT_BASE, quotes: [...FX_DEFAULT_QUOTES] };
+    }
     const form = spec.form ?? "panel";
     return { id: `widget-${crypto.randomUUID()}`, kind, size: tier, form, ...(kind === "text" ? { text: "Text" } : {}) } as NewWidget;
   }

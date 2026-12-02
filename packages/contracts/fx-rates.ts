@@ -75,6 +75,33 @@ export function parseFxSettings(base: unknown, quotes: unknown): { base: FxCode;
   if (quotes.includes(base)) throw new Error("The base currency cannot also be shown as a rate.");
   return { base, quotes: [...quotes] as FxCode[] };
 }
+// T132 (ADR-116): the "pairs" form lists independent pairs, each with its own base (1 USD = … CNY, 1 MOP = … CNY). Up to eight; the "rates" form keeps one base and six quotes.
+export const FX_MAX_PAIRS = 8;
+export interface FxPair { base: FxCode; quote: FxCode }
+export const FX_DEFAULT_PAIRS: readonly FxPair[] = [{ base: "USD", quote: "CNY" }, { base: "USD", quote: "HKD" }, { base: "EUR", quote: "USD" }];
+/** The pairs form's choice. Strict: known codes only, 1-8 pairs, no pair twice, never a currency against itself. Throws a plain Error (the layout parser turns it into a Fault). */
+export function parseFxPairs(value: unknown): FxPair[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > FX_MAX_PAIRS) throw new Error(`Choose 1–${FX_MAX_PAIRS} currency pairs to show.`);
+  const seen = new Set<string>();
+  return value.map(item => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("Each currency pair needs a base and a quote.");
+    const keys = Object.keys(item);
+    if (keys.length !== 2 || !keys.includes("base") || !keys.includes("quote")) throw new Error("Each currency pair needs a base and a quote.");
+    const { base, quote } = item as Record<string, unknown>;
+    if (!isFxCode(base) || !isFxCode(quote)) throw new Error("Choose currencies from the list.");
+    if (base === quote) throw new Error("A currency cannot be shown against itself.");
+    if (seen.has(`${base}/${quote}`)) throw new Error("Each currency pair can be shown once.");
+    seen.add(`${base}/${quote}`);
+    return { base, quote };
+  });
+}
+/** Switching forms keeps the currencies: rates → pairs lists each quote against the base; pairs → rates keeps the first pair's base and the quotes asked against it. */
+export const fxPairsOf = (base: FxCode, quotes: readonly FxCode[]): FxPair[] => quotes.slice(0, FX_MAX_PAIRS).map(quote => ({ base, quote }));
+export function fxRatesOf(pairs: readonly FxPair[]): { base: FxCode; quotes: FxCode[] } {
+  const base = pairs[0]?.base ?? FX_DEFAULT_BASE;
+  const quotes = [...new Set(pairs.filter(pair => pair.base === base).map(pair => pair.quote))].slice(0, FX_MAX_QUOTES);
+  return { base, quotes: quotes.length ? quotes : FX_DEFAULT_QUOTES.filter(code => code !== base) };
+}
 /** What the Host watches: one base and every quote any placed widget asks for under it. */
 export interface FxWant { base: FxCode; quotes: FxCode[] }
 

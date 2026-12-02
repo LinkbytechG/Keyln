@@ -1,10 +1,10 @@
 import { PAGES_SIZE_BOUNDS, DEFAULT_PAGES_SIZE, MAX_PAGES_COLUMNS, NARROW_MAX_WIDTH, pagesWidthPercent, DISPLAY_FORMS, isPages, locate, type Config, type DisplayWidget, type PagesWidget, type PagesSize, type Widget } from "../../packages/contracts/index.js";
-import { FX_CURRENCIES, FX_MAX_QUOTES, fxName, type FxCode } from "../../packages/contracts/fx-rates.js";
+import { FX_CURRENCIES, FX_MAX_PAIRS, FX_MAX_QUOTES, fxName, fxPairsOf, fxRatesOf, type FxCode, type FxPair } from "../../packages/contracts/fx-rates.js";
 import { fxPickerSearch } from "./fx-search.js";
 import { enhanceSelect } from "./select-menu.js";
 import { renamePage, resizeWidget, rebuildPagesColumns } from "./page-layout.js";
 import { flowLayout } from "./page-view.js";
-import { LIBRARY_TYPES, tierAfterFormChange } from "./library.js";
+import { WIDGET_TYPES, tierAfterFormChange } from "./library.js";
 import type { PagesColumnsInfo } from "./console.js";
 
 // T63 (ADR-064): the parts of the settings card that are not about a key or a group. A display widget (result, activity, clock, text, Refresh) has its form and, for
@@ -117,6 +117,9 @@ export function createWidgetSettings(options: Options) {
     try {
       const next = copy(config), target = locate(next, widget.id)!.widget as DisplayWidget;
       target.form = form;
+      // T132 (ADR-116): the exchange-rate forms keep different fields; switching carries the currencies over.
+      if (target.kind === "fx-rates" && form === "pairs" && target.base && target.quotes) { target.pairs = fxPairsOf(target.base, target.quotes); delete target.base; delete target.quotes; }
+      else if (target.kind === "fx-rates" && form === "rates" && target.pairs) { const rates = fxRatesOf(target.pairs); target.base = rates.base; target.quotes = rates.quotes; delete target.pairs; }
       const tier = tierAfterFormChange(target.kind, form, target.size);
       options.apply(tier === target.size ? next : resizeWidget(next, widget.id, tier), widget.id);
       el("display-message").textContent = "";
@@ -129,7 +132,7 @@ export function createWidgetSettings(options: Options) {
     options.apply(next, widget.id, "text");
   });
   // T128 (ADR-112): the exchange-rate widget's currencies. Choosing a base that is already shown swaps it with the old base, so the list stays valid and keeps its length.
-  const fx = (): DisplayWidget | undefined => { const widget = display(); return widget?.kind === "fx-rates" && widget.base && widget.quotes ? widget : undefined; };
+  const fx = (): DisplayWidget | undefined => { const widget = display(); return widget?.kind === "fx-rates" && widget.form !== "pairs" && widget.base && widget.quotes ? widget : undefined; };
   function setFx(change: (base: FxCode, quotes: FxCode[]) => { base: FxCode; quotes: FxCode[] }) {
     const widget = fx(), config = options.view(); if (!widget || !config || !options.editable()) return;
     const result = change(widget.base!, [...widget.quotes!]);
@@ -176,6 +179,56 @@ export function createWidgetSettings(options: Options) {
     }));
     el("fx-limit-note").textContent = quotes.length >= FX_MAX_QUOTES ? "Up to six currencies. Remove one to add another." : "";
   }
+  // T132 (ADR-116): the pairs form's list. "From" only sets the base of the next pair; choosing a currency in "Add pair to" adds the pair at once (like Add currency).
+  const fxPairsWidget = (): DisplayWidget | undefined => { const widget = display(); return widget?.kind === "fx-rates" && widget.form === "pairs" && widget.pairs ? widget : undefined; };
+  const pairFrom = el<HTMLSelectElement>("fx-pair-from"), pairTo = el<HTMLSelectElement>("fx-pair-to");
+  enhanceSelect(pairFrom, fxPickerSearch); enhanceSelect(pairTo, fxPickerSearch);
+  let pairsKey = "", fromCode: FxCode | undefined, fromWidget = "";
+  const pairText = (pair: FxPair) => `${pair.base}/${pair.quote}`;
+  function setPairs(change: (pairs: FxPair[]) => FxPair[]) {
+    const widget = fxPairsWidget(), config = options.view(); if (!widget || !config || !options.editable()) return;
+    const result = change(widget.pairs!.map(pair => ({ ...pair })));
+    if (!result.length || result.length > FX_MAX_PAIRS || result.some(pair => pair.base === pair.quote) || new Set(result.map(pairText)).size !== result.length) return;
+    const next = copy(config), target = locate(next, widget.id)!.widget as DisplayWidget;
+    target.pairs = result;
+    options.apply(next, widget.id);
+  }
+  // Changing "From" changes no layout, only which currencies "Add pair to" offers.
+  pairFrom.addEventListener("change", () => { fromCode = pairFrom.value as FxCode; const widget = fxPairsWidget(); if (widget) pairRows(widget, false); });
+  pairTo.addEventListener("change", () => {
+    const code = pairTo.value as FxCode, from = fromCode; pairTo.value = "";
+    if (code && from) setPairs(pairs => pairs.length >= FX_MAX_PAIRS || code === from || pairs.some(pair => pair.base === from && pair.quote === code) ? pairs : [...pairs, { base: from, quote: code }]);
+  });
+  function pairRows(widget: DisplayWidget, saving: boolean) {
+    const pairs = widget.pairs!;
+    // "From" starts at the last pair's base for each widget and then keeps what the user chose.
+    if (fromWidget !== widget.id || !fromCode) { fromWidget = widget.id; fromCode = pairs[pairs.length - 1]?.base ?? "USD"; }
+    const from = fromCode, key = JSON.stringify([widget.id, pairs, from, saving]);
+    if (key === pairsKey) return; pairsKey = key;
+    const text = (code: string) => `${code} · ${fxName(code)}`, full = pairs.length >= FX_MAX_PAIRS;
+    pairFrom.replaceChildren(...FX_CURRENCIES.map(currency => opt(text(currency.code), currency.code)));
+    pairFrom.value = from; pairFrom.disabled = saving;
+    pairTo.replaceChildren(opt(full ? "Eight pairs shown" : "Add a pair…", ""), ...FX_CURRENCIES.filter(currency => currency.code !== from && !pairs.some(pair => pair.base === from && pair.quote === currency.code)).map(currency => opt(text(currency.code), currency.code)));
+    pairTo.value = ""; pairTo.disabled = saving || full;
+    el("fx-pairs").replaceChildren(...pairs.map((pair, index) => {
+      const label = `${pair.base} to ${pair.quote}`;
+      const row = document.createElement("li"), name = document.createElement("span");
+      row.className = "fx-quote-row"; row.dataset.pair = pairText(pair); name.className = "fx-quote-name"; name.textContent = `${pair.base} → ${pair.quote}`; name.title = `${fxName(pair.base)} to ${fxName(pair.quote)}`;
+      const button = (caption: string, verb: string, run: () => void, disabled: boolean) => {
+        const node = document.createElement("button");
+        node.type = "button"; node.className = "pages-row-button"; node.textContent = caption; node.setAttribute("aria-label", `${verb} ${label}`);
+        node.disabled = disabled || saving; node.addEventListener("click", () => { if (!node.disabled) run(); });
+        return node;
+      };
+      const at = (list: FxPair[]) => list.findIndex(item => pairText(item) === pairText(pair));
+      row.append(name,
+        button("↑", "Move up", () => setPairs(list => { const i = at(list); if (i > 0) [list[i - 1], list[i]] = [list[i]!, list[i - 1]!]; return list; }), index === 0),
+        button("↓", "Move down", () => setPairs(list => { const i = at(list); if (i >= 0 && i < list.length - 1) [list[i + 1], list[i]] = [list[i]!, list[i + 1]!]; return list; }), index === pairs.length - 1),
+        button("Remove", "Remove", () => setPairs(list => list.filter(item => pairText(item) !== pairText(pair))), pairs.length <= 1));
+      return row;
+    }));
+    el("fx-pair-note").textContent = full ? "Up to eight pairs. Remove one to add another." : "";
+  }
   el("pages-add").addEventListener("click", () => { const widget = pages(); if (widget && options.editable()) options.pages.add(widget.id); });
   function pageRows(widget: PagesWidget) {
     const key = JSON.stringify([widget.id, widget.pages.map(page => page.id)]);
@@ -206,7 +259,7 @@ export function createWidgetSettings(options: Options) {
   }
   return {
     load() { const widget = display(); if (widget?.kind === "text") el<HTMLInputElement>("display-text").value = widget.text ?? ""; },
-    reset() { formsKey = ""; rowsKey = ""; fxKey = ""; rows.clear(); invalid.clear(); invalidColumns.clear(); session = undefined; movedNote.clear(); },
+    reset() { formsKey = ""; rowsKey = ""; fxKey = ""; pairsKey = ""; fromCode = undefined; fromWidget = ""; rows.clear(); invalid.clear(); invalidColumns.clear(); session = undefined; movedNote.clear(); },
     get invalid() { return invalid.size > 0 || invalidColumns.size > 0; },
     get firstInvalidId() { return (invalid.keys().next().value ?? invalidColumns.keys().next().value) as string | undefined; },
     // Puts the cursor in the field that blocks Save.
@@ -229,7 +282,8 @@ export function createWidgetSettings(options: Options) {
         const key = `${widget.id}/${widget.kind}`;
         if (key !== formsKey) {
           formsKey = key; formButtons.clear();
-          const names = LIBRARY_TYPES.find(type => type.key === widget.kind)?.forms ?? [];
+          // T132: the form names live with the widget types (the old lookup in the top-level types never matched, so buttons showed raw form ids).
+          const names = WIDGET_TYPES.find(type => type.key === widget.kind)?.forms ?? [];
           el("display-forms").replaceChildren(...DISPLAY_FORMS[widget.kind].map(form => {
             const button = document.createElement("button");
             button.type = "button"; button.className = "form-choice"; button.dataset.form = form; button.textContent = names.find(entry => entry.form === form)?.name ?? form;
@@ -243,6 +297,9 @@ export function createWidgetSettings(options: Options) {
         const fxWidget = fx();
         el("fx-settings").hidden = !fxWidget;
         if (fxWidget) fxRows(fxWidget, saving); else fxKey = "";
+        const pairsWidget = fxPairsWidget();
+        el("fx-pair-settings").hidden = !pairsWidget;
+        if (pairsWidget) pairRows(pairsWidget, saving); else pairsKey = "";
         el<HTMLInputElement>("display-text").disabled = saving;
       }
       const group = pages();

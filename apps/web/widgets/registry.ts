@@ -22,6 +22,8 @@ export interface WidgetInstance {
   preset?(value: SizeTier): void;
   // T128: only the exchange-rate widget takes this: the currencies the placement says.
   currencies?(base: string, quotes: readonly string[]): void;
+  // T132: only the exchange-rate widget's pairs form takes this: the currency pairs the placement says, each with its own base.
+  pairs?(pairs: readonly { base: string; quote: string }[]): void;
 }
 export interface WidgetContext {
   readonly form: string;

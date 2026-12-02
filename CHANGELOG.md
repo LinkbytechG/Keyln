@@ -4,6 +4,14 @@ All notable changes to Keyln are listed here. Versions follow [Semantic Versioni
 
 ## Unreleased
 
+### Added
+
+- Exchange rates widget: a new Pairs form, next to Rates. Each row reads like a sentence, "1 USD = 6.6504 CNY", and every row can have its own base currency. Shows up to eight pairs at Standard size; a shorter widget shows fewer rows. Choose the form in Edit, or place it from the Library.
+
+### Fixed
+
+- The Form buttons in a widget's settings show their names ("Title", "Note") instead of internal ids.
+
 ## 1.1.0 - 2026-12-01
 
 ### Added

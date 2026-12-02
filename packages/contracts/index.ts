@@ -1,6 +1,6 @@
 import { PAGES_SIZE_BOUNDS, TIER_SPAN, sizeTiers, resolveSizeU, sizeToPx, THEME_CONTEXT, themeSizingFor, widgetPresetSpan, type SizeTier, type PagesSize, type PagesWidth, type PagesHeight } from "./sizing.js";
 export * from "./sizing.js";
-import { parseFxSettings, type FxCode, type FxWant } from "./fx-rates.js";
+import { parseFxPairs, parseFxSettings, type FxCode, type FxPair, type FxWant } from "./fx-rates.js";
 // Shared configuration and protocol rules for the Mac Host and the web client.
 export const icons = { app: "App window", spark: "Search", play: "Play", bolt: "Command",
   calculator: "Calculator", scan: "Screenshot", code: "Code", lock: "Lock", moon: "Moon", volume: "Volume",
@@ -179,11 +179,12 @@ export interface Component {
 export const displayKinds = ["clock", "text", "refresh", "codex-usage", "claude-usage", "fx-rates"] as const;
 export type DisplayKind = typeof displayKinds[number];
 export const DISPLAY_FORMS: Readonly<Record<DisplayKind, readonly string[]>> = {
-  clock: ["time"], text: ["title", "note"], refresh: ["button"], "codex-usage": ["quota"], "claude-usage": ["quota"], "fx-rates": ["rates"],
+  clock: ["time"], text: ["title", "note"], refresh: ["button"], "codex-usage": ["quota"], "claude-usage": ["quota"], "fx-rates": ["rates", "pairs"],
 };
 export const MAX_WIDGET_TEXT = 80;
 // T128 (ADR-112): an `fx-rates` widget also carries `base` and `quotes` (its currencies); no other display widget has them. Old runtimes reject the kind, so remove FX widgets before rolling back.
-export interface DisplayWidget { id: string; kind: DisplayKind; size: SizeTier; form: string; text?: string; base?: FxCode; quotes?: FxCode[] }
+// T132 (ADR-116): the "pairs" form carries `pairs` instead (each row its own base). Old runtimes reject the form, so switch such widgets to Rates before rolling back.
+export interface DisplayWidget { id: string; kind: DisplayKind; size: SizeTier; form: string; text?: string; base?: FxCode; quotes?: FxCode[]; pairs?: FxPair[] }
 // T88 (ADR-083): a blank is an empty place of one size in the order. It has no label, icon, action or text and never runs anything.
 export interface BlankWidget { id: string; kind: "blank"; size: SizeTier }
 export type FlatWidget = Component | DisplayWidget | BlankWidget;
@@ -887,7 +888,7 @@ function parseFlat(value: unknown, context: WidgetContext, allowPages: boolean):
     return { id, kind: "blank", size: sizeTier(obj.size) };
   }
   if ((displayKinds as readonly unknown[]).includes(kind)) {
-    const display = kind as DisplayKind, obj = exact(value, ["id", "kind", "size", "form", ...(display === "text" ? ["text"] : []), ...(display === "fx-rates" ? ["base", "quotes"] : [])]);
+    const display = kind as DisplayKind, obj = exact(value, ["id", "kind", "size", "form", ...(display === "text" ? ["text"] : []), ...(display === "fx-rates" ? (record(value).form === "pairs" ? ["pairs"] : ["base", "quotes"]) : [])]);
     if (display === "clock") {
       if (obj.form !== "time" && obj.form !== "time-date") throw new Fault("INVALID_INPUT", "Choose a form for the clock widget.");
       sizeTier(obj.size);
@@ -897,6 +898,10 @@ function parseFlat(value: unknown, context: WidgetContext, allowPages: boolean):
     if ((display === "codex-usage" || display === "claude-usage") && obj.size !== "M" && obj.size !== "L") throw new Fault("INVALID_INPUT", "Subscription widgets use Compact (M) or Standard (L).");
     if (display === "fx-rates") {
       if (obj.size !== "M" && obj.size !== "L") throw new Fault("INVALID_INPUT", "Exchange rates use Compact (M) or Standard (L).");
+      if (obj.form === "pairs") {
+        let pairs: FxPair[]; try { pairs = parseFxPairs(obj.pairs); } catch (error) { throw new Fault("INVALID_INPUT", (error as Error).message); }
+        return { id, kind: display, size: obj.size, form: obj.form, pairs };
+      }
       let fx: ReturnType<typeof parseFxSettings>; try { fx = parseFxSettings(obj.base, obj.quotes); } catch (error) { throw new Fault("INVALID_INPUT", (error as Error).message); }
       return { id, kind: display, size: obj.size, form: obj.form, base: fx.base, quotes: fx.quotes };
     }
@@ -1090,10 +1095,13 @@ export function parseConfigDocument(value: unknown): ConfigDocument {
 /** T128: the currencies the exchange-rate widgets of these widgets ask for (a Pages widget's pages included), grouped by base, quotes in first-seen order. */
 export function fxWantsOf(widgets: readonly (Widget | LayoutWidget)[]): FxWant[] {
   const wants = new Map<FxCode, FxCode[]>();
-  const add = (widget: { kind: string; base?: FxCode; quotes?: FxCode[] }) => {
-    if (widget.kind !== "fx-rates" || !widget.base || !widget.quotes) return;
-    const list = wants.get(widget.base) ?? []; wants.set(widget.base, list);
-    for (const code of widget.quotes) if (!list.includes(code)) list.push(code);
+  const ask = (base: FxCode, code: FxCode) => { const list = wants.get(base) ?? []; wants.set(base, list); if (!list.includes(code)) list.push(code); };
+  const add = (widget: { kind: string; form?: string; base?: FxCode; quotes?: FxCode[]; pairs?: FxPair[] }) => {
+    if (widget.kind !== "fx-rates") return;
+    // T132: a pairs widget asks for each pair under its own base.
+    if (widget.form === "pairs") { for (const pair of widget.pairs ?? []) ask(pair.base, pair.quote); return; }
+    if (!widget.base || !widget.quotes) return;
+    for (const code of widget.quotes) ask(widget.base, code);
   };
   for (const widget of widgets) { if (widget.kind === "pages") for (const page of (widget as PagesWidget | LayoutPages).pages) for (const inner of page.widgets) add(inner as DisplayWidget); else add(widget as DisplayWidget); }
   return [...wants].map(([base, quotes]) => ({ base, quotes }));

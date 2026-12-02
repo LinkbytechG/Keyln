@@ -22,13 +22,13 @@ export const OTHER_KEY_TABS = [
   { name: "Shortcut", action: "keyboard.shortcut" }, { name: "Shell script", action: "shell.run" },
   { name: "Mac shortcut", action: "shortcuts.run" }, { name: "Workflow", action: "workflow.run" },
 ] as const;
-const WIDGET_TYPES: readonly LibraryType[] = [
+export const WIDGET_TYPES: readonly LibraryType[] = [
   { key: "clock", name: "Clock", note: "Time and date", symbol: "sun", keywords: "" },
   { key: "text", name: "Text", note: "A title or note", symbol: "type", keywords: "", forms: [{ form: "title", name: "Title" }, { form: "note", name: "Note" }] },
   { key: "refresh", name: "Refresh", note: "Reload this page", symbol: "refresh", keywords: "", forms: [{ form: "button", name: "Button" }] },
   { key: "codex-usage", name: "Codex", note: "Subscription remaining quota", symbol: "keyboard", keywords: "", forms: [{ form: "quota", name: "Subscription" }] },
   { key: "claude-usage", name: "Claude Code", note: "Subscription remaining quota", symbol: "keyboard", keywords: "", forms: [{ form: "quota", name: "Subscription" }] },
-  { key: "fx-rates", name: "Exchange rates", note: "Central bank reference rates", symbol: "globe", keywords: "", forms: [{ form: "rates", name: "Rates" }] },
+  { key: "fx-rates", name: "Exchange rates", note: "Central bank reference rates", symbol: "globe", keywords: "", forms: [{ form: "rates", name: "Rates" }, { form: "pairs", name: "Pairs" }] },
 ];
 // The definition owns both the preset dimensions and the choices offered by Edit.
 export function tiersFor(kind: string, form?: string): readonly SizeTier[] {

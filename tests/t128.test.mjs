@@ -58,7 +58,7 @@ test('T128 contract parsing accepts M and L with a valid base and 1-6 distinct q
  // Other display widgets still refuse the new fields.
  bad({id:'c',kind:'clock',form:'time',size:'M',base:'USD',quotes:['CNY']},'a clock has no currencies');
  bad({id:'c',kind:'codex-usage',form:'quota',size:'L',base:'USD',quotes:['CNY']},'a quota widget has no currencies');
- assert.ok(C.displayKinds.includes('fx-rates'));assert.deepEqual(C.DISPLAY_FORMS['fx-rates'],['rates']);
+ assert.ok(C.displayKinds.includes('fx-rates'));assert.deepEqual(C.DISPLAY_FORMS['fx-rates'],['rates','pairs'],'T132 added the Pairs form');
 });
 
 test('T128 sizing: M and L only, default L, sized like the quota widgets',()=>{
@@ -436,7 +436,7 @@ test('T128 the Library preview uses fixed sample rates and needs no data, no tim
 test('T128 the widget is registered with the other widgets and its sizing is known to the registry',()=>{
  const registry=createRegistry({refresh(){},reconnect(){},setMode(){},fxHistory(){}});
  registerSystemWidgets(registry);
- assert.ok(registry.has('fx-rates'));assert.deepEqual([...registry.get('fx-rates').forms],['rates']);
+ assert.ok(registry.has('fx-rates'));assert.deepEqual([...registry.get('fx-rates').forms],['rates','pairs'],'T132 added the Pairs form');
  assert.equal(registry.limits('fx-rates','rates').interactive,true);
  assert.equal(registry.sizing('fx-rates','rates').policy,'grid-preset');
 });
@@ -445,7 +445,7 @@ test('T128 the widget is registered with the other widgets and its sizing is kno
 test('T128 Library lists Exchange rates with M and L sample cards that never start a fetch; placing one saves the default currencies',async t=>{
  const f=await client(t);f.el('edit-layout').emit('click');f.el('shelf-toggle').emit('click');f.el('shelf-types').children.find(n=>n.dataset.libraryType==='widget').emit('click');
  const tabs=f.el('shelf-previews').children[0],names=tabs.children.map(n=>n.textContent);assert.equal(names.at(-1),'Exchange rates');tabs.children[names.indexOf('Exchange rates')].emit('click');
- const cards=f.el('shelf-previews').children.filter(n=>n.className.includes('shelf-card'));assert.equal(cards.length,2);assert.match(cards[0].children[1].textContent,/Sample data/);
+ const cards=f.el('shelf-previews').children.filter(n=>n.className.includes('shelf-card'));assert.equal(cards.length,4,'Rates and (T132) Pairs, each M and L');assert.match(cards[0].children[1].textContent,/Sample data/);
  assert.equal(f.count('fx-rates'),0,'the Library never asks for rates');assert.equal(f.count('execute'),0);
  cards[1].emit('click');await f.drain();f.el('desk-save').emit('click');await f.drain();await f.drain();
  const all=C.parseConfig(f.state.config).widgets.flatMap(w=>w.pages?w.pages.flatMap(p=>p.widgets):[w]);
@@ -461,7 +461,7 @@ test('T128 the settings card sets the base and the quotes: add, remove, reorder,
  await f.until(()=>f.el('edit-layout').disabled===false&&f.state&&f.sockets[0]?.readyState===1);await f.drain();const {el}=f;
  const saves=()=>f.calls.filter(call=>call.path==='/api/configuration/save');
  el('edit-layout').emit('click');await f.drain();widgetNode(f,'fx').emit('click');await f.drain();
- assert.equal(el('display-settings').hidden,false);assert.equal(el('fx-settings').hidden,false);assert.equal(el('display-form-field').hidden,true,'one form: no form choice');assert.equal(el('display-text-field').hidden,true);
+ assert.equal(el('display-settings').hidden,false);assert.equal(el('fx-settings').hidden,false);assert.equal(el('display-form-field').hidden,false,'T132: Rates and Pairs are offered');assert.equal(el('display-text-field').hidden,true);
  const rows=()=>el('fx-quotes').children.map(n=>n.dataset.code);
  assert.deepEqual(rows(),['CNY','HKD','JPY','EUR']);assert.equal(el('fx-base').value,'USD');assert.equal(el('fx-base').children.length,161);
  assert.ok(!el('fx-add').children.some(o=>o.value==='USD'||o.value==='CNY'),'the base and the shown ones are not offered again');assert.equal(el('fx-add').children[0].value,'');

@@ -1762,6 +1762,26 @@ dialog.approval-overlay{margin:0;border:0;width:100%;height:100%;max-width:none;
 @container (max-height:96px){.fx-foot{display:none}}
 .w-fx[data-compact=true] .fx-state-title{font-size:clamp(10px,6.5cqw,14px);margin:6px 0 3px}
 .w-fx[data-compact=true] .fx-state-detail{font-size:clamp(9px,5.5cqw,12px)}
+/* T132 (ADR-116): the Pairs form. A centred title, then one sentence per row ("1 USD = 6.6504 CNY ▲ 0.01%"). Codes are always three letters, so fixed columns keep
+   the rows aligned; the rate takes the free width and sits against its quote code. Rows keep about 18px; a shorter widget drops its last rows instead of squeezing them. */
+.w-fx[data-form=pairs] .fx-head{justify-content:center}
+.w-fx[data-form=pairs] .fx-rows{margin-top:4px}
+.fx-pair{grid-template-columns:auto 2.5em auto minmax(0,1fr) 2.5em 4em;column-gap:clamp(2px,1.6cqw,5px);min-height:18px;max-height:40px;font-size:clamp(10px,5.2cqw,13px)}
+.w-fx[data-form=pairs][data-few=true] .fx-pair{font-size:clamp(11px,6cqw,14px)}
+.fx-pair:first-child{border-top:0}
+.fx-pair .fx-one,.fx-pair .fx-equals{color:var(--muted)}
+.fx-pair .fx-code{font-size:inherit;text-align:center}
+.fx-pair .fx-rate{font-size:inherit;font-weight:600}
+.fx-pair .fx-rate[data-long=true]{font-size:.84em}
+.fx-pair .fx-change{min-width:0;font-size:.86em}
+.w-fx[data-form=pairs][data-compact=true] .fx-pair{min-height:16px}
+/* The container is the content box: about 48px of title and footer, then 18px per row. */
+@container (max-height:191px){.fx-pair:nth-child(n+8){display:none}}
+@container (max-height:173px){.fx-pair:nth-child(n+7){display:none}}
+@container (max-height:155px){.fx-pair:nth-child(n+6){display:none}}
+@container (max-height:137px){.fx-pair:nth-child(n+5){display:none}}
+@container (max-height:119px){.fx-pair:nth-child(n+4){display:none}}
+@container (max-height:101px){.fx-pair:nth-child(n+3){display:none}}
 /* T131 (ADR-115): a tap on a rate row opens the daily history (Use mode only; the widget sets data-interactive). The pressed state changes colour, never the layout. */
 .w-fx[data-interactive=true]{cursor:pointer}
 .w-fx[data-interactive=true] .fx-row{transition:background-color .12s ease}
@@ -1806,5 +1826,6 @@ dialog.fx-history{width:min(720px,calc(100vw - 32px));height:fit-content;overflo
 .fx-field{display:grid;gap:4px;margin-top:10px}
 .fx-quotes{list-style:none;margin:0 0 4px;padding:0;display:grid;gap:6px}
 .fx-quote-row{display:grid;grid-template-columns:minmax(0,1fr) var(--ctl-h) var(--ctl-h) auto;gap:6px;align-items:center}
+.fx-pair-add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 .fx-quote-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 @media(max-width:600px){.fx-quote-row{grid-template-columns:minmax(0,1fr) var(--ctl-h) var(--ctl-h)}.fx-quote-row .pages-row-button:last-child{grid-column:1 / -1}}

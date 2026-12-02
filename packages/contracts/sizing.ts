@@ -33,7 +33,7 @@ export const COMPONENT_SIZING: Readonly<Record<string, SizingDefinition>> = {
   blank: grid("S", ["S", "M", "L", "XL", "Tall", "Wide"]),
   pages: { policy: "fill-container", custom: { axes: "both", ...PAGES_SIZE_BOUNDS } },
   "clock/time": grid("M", ["M"]),
-  "codex-usage/quota": grid("L", ["M", "L"]), "claude-usage/quota": grid("L", ["M", "L"]), "fx-rates/rates": grid("L", ["M", "L"]),
+  "codex-usage/quota": grid("L", ["M", "L"]), "claude-usage/quota": grid("L", ["M", "L"]), "fx-rates/rates": grid("L", ["M", "L"]), "fx-rates/pairs": grid("L", ["M", "L"]),
   "text/title": grid("M", ["M", "Wide", "XL"]), "text/note": grid("M", ["M", "L", "Wide"]), "refresh/button": grid("M", ["S", "M"]),
   "connection/capsule": theme("capsule"), "connection/dot": theme("dot"), "connection/dot-button": theme("dot-button"),
   "mode-switch/segmented": theme("segmented"), "mode-switch/icon": theme("icon"), "settings/gear": theme("gear"),
